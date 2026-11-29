@@ -98,8 +98,17 @@ navigation.
 
 ## States and scope
 
-Collapsed (152×30), hover (152×30 with a lit rim), expanded (420×150) in dark
-and light. Pages: Music (with split Lyrics), Widgets, AI Usage, Focus, Water,
-Shelf, To-do, System, Settings. Window geometry is fixed; Rust changes exist
-only to feed the UI (system stats, power, Bluetooth, SMTC seek). The name
-stays **Miro**; no Nusa text, icons, or assets.
+**Dark-only.** The island is a pure black instrument; there is no light or
+system theme. Pages scoped inside it inherit the black world from the
+`.notch-root` token override.
+
+Four states, driven by the Rust phase machine (delays mirrored in
+`src/notch/islandConfig.ts`): **Sliver** (160×4, r3, resting), **Collapsed**
+(160×38, r16, ring · time · visualizer), **Expanded** (400×210, r30, header ·
+pages · icon tabs), **Hidden** (fully off: fullscreen apps per setting, or
+Ctrl+Alt+N). Hover intent 120 ms rises the sliver; leave walks
+expanded → 300 ms → collapsed → 800 ms → sliver; click expands. Pages: Now
+Playing (with lyrics), Widgets, AI Usage, Focus, Water, Shelf, To-do, System,
+Settings — swipe, wheel, or tap the icon tabs. Window geometry lives in Rust;
+Rust changes exist only to feed the UI. The name stays **Miro**; no Nusa
+text, icons, or assets.

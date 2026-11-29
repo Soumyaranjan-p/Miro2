@@ -105,7 +105,7 @@ fn timestamp_ms(value: rusqlite::types::Value) -> Option<i64> {
 #[ignore]
 fn reads_opencode_usage() {
     let output = Opencode.read();
-    eprintln!("[opencode] present: {}", output.present);
+
     for (window, past_max) in output.windows.iter().zip(&output.past_maxima) {
         eprintln!(
             "[opencode] {} used={:?} past_max={:?}",

@@ -4,18 +4,25 @@ import { useModel } from "../../app/model";
 import {
   getUsageSettings,
   isTauri,
+  notchPrefsSet,
   setUsageSettings,
 } from "../../ipc/client";
 import { mockUsageSettings } from "../../ipc/mock";
 import type { UsageSettings } from "../../ipc/types";
-
-type ThemeChoice = "dark" | "light" | "system";
+import { ISLAND_CONFIG } from "../islandConfig";
 
 const USAGE_PROVIDERS: Array<{ id: string; name: string }> = [
   { id: "zcode", name: "Zcode" },
   { id: "opencode", name: "OpenCode" },
   { id: "claude", name: "Claude Code" },
   { id: "codex", name: "Codex" },
+];
+
+/** Auto-hide speeds for the collapsed → sliver sink, in ms. */
+const HIDE_SPEEDS: Array<{ label: string; ms: number }> = [
+  { label: "Fast", ms: 300 },
+  { label: "Normal", ms: ISLAND_CONFIG.hideDelay },
+  { label: "Slow", ms: 1500 },
 ];
 
 function Switch({
@@ -39,20 +46,21 @@ function Switch({
   );
 }
 
+/**
+ * Settings, in the notch. Miro is dark-only — there is no theme row. The
+ * notch-machine preferences (fullscreen hiding, auto-hide speed) reach the
+ * Rust side through `notch_prefs_set`; the Ctrl+Alt+N escape hatch is
+ * registered in Rust and only hinted at here.
+ */
 export function SettingsPage() {
   const { snapshot } = useModel();
-  const [theme, setTheme] = useState<ThemeChoice>(() => {
-    const current = document.documentElement.dataset.theme;
-    return current === "light" || current === "dark"
-      ? current
-      : (snapshot.settings.theme as ThemeChoice);
-  });
   const [minimal, setMinimal] = useState(snapshot.notch.minimal);
   const [showClockDate, setShowClockDate] = useState(
     snapshot.notch.showClockDate,
   );
-  const [hideOnFullscreen, setHideOnFullscreen] = useState(
-    snapshot.settings.hideOnFullscreen,
+  const [hideOnFullscreen, setHideOnFullscreen] = useState(true);
+  const [autoHideDelayMs, setAutoHideDelayMs] = useState<number>(
+    ISLAND_CONFIG.hideDelay,
   );
   const [usage, setUsage] = useState<UsageSettings>({ providers: {} });
 
@@ -80,35 +88,47 @@ export function SettingsPage() {
     void setUsageSettings(next);
   };
 
-  const chooseTheme = (next: ThemeChoice) => {
-    setTheme(next);
-    const resolved =
-      next === "system"
-        ? window.matchMedia("(prefers-color-scheme: light)").matches
-          ? "light"
-          : "dark"
-        : next;
-    document.documentElement.dataset.theme = resolved;
+  const chooseHideSpeed = (ms: number) => {
+    setAutoHideDelayMs(ms);
+    void notchPrefsSet(hideOnFullscreen, ms);
+  };
+
+  const chooseHideOnFullscreen = () => {
+    const next = !hideOnFullscreen;
+    setHideOnFullscreen(next);
+    void notchPrefsSet(next, autoHideDelayMs);
   };
 
   return (
     <div className="page settings-page">
       <div className="settings-column">
-        <p className="settings-heading t-label">Appearance</p>
+        <p className="settings-heading t-label">Notch</p>
         <div className="settings-row">
-          <span className="t-body">Theme</span>
-          <div className="segmented" role="group" aria-label="Theme">
-            {(["dark", "light", "system"] as const).map((choice) => (
+          <span className="t-body">Hide in fullscreen apps</span>
+          <Switch
+            label="Hide in fullscreen apps"
+            checked={hideOnFullscreen}
+            onChange={chooseHideOnFullscreen}
+          />
+        </div>
+        <div className="settings-row">
+          <span className="t-body">Auto-hide delay</span>
+          <div className="segmented" role="group" aria-label="Auto-hide delay">
+            {HIDE_SPEEDS.map((speed) => (
               <button
-                key={choice}
+                key={speed.label}
                 type="button"
-                aria-pressed={theme === choice}
-                onClick={() => chooseTheme(choice)}
+                aria-pressed={autoHideDelayMs === speed.ms}
+                onClick={() => chooseHideSpeed(speed.ms)}
               >
-                {choice === "dark" ? "Dark" : choice === "light" ? "Light" : "Auto"}
+                {speed.label}
               </button>
             ))}
           </div>
+        </div>
+        <div className="settings-row">
+          <span className="t-body">Ctrl + Alt + N</span>
+          <span className="t-label settings-hint">hide / show notch</span>
         </div>
         <div className="settings-row">
           <span className="t-body">Minimal notch</span>
@@ -122,14 +142,6 @@ export function SettingsPage() {
 
       <div className="settings-column">
         <p className="settings-heading t-label">Behaviour</p>
-        <div className="settings-row">
-          <span className="t-body">Hide in fullscreen</span>
-          <Switch
-            label="Hide in fullscreen"
-            checked={hideOnFullscreen}
-            onChange={() => setHideOnFullscreen((value) => !value)}
-          />
-        </div>
         <div className="settings-row">
           <span className="t-body">Clock &amp; date</span>
           <Switch

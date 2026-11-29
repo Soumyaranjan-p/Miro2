@@ -163,8 +163,8 @@ export {
 
 /**
  * Frontend → YouTube. Best-effort: the Rust side commands the live SMTC
- * session (seek uses guarded arrow keys), and the next `media:update`
- * reports what actually happened.
+ * session (seek via `TryChangePlaybackPositionAsync`), and the next
+ * `media:update` reports what actually happened.
  */
 export async function controlMedia(
   action: MediaAction | "seek",
@@ -172,4 +172,19 @@ export async function controlMedia(
 ): Promise<void> {
   if (!isTauri) return;
   await invoke("media_control", { action, targetMs });
+}
+
+/** Click-to-expand: the machine jumps to expanded and hover flow resumes. */
+export async function notchExpand(): Promise<void> {
+  if (!isTauri) return;
+  await invoke("notch_expand");
+}
+
+/** Session prefs from Settings: fullscreen hiding + the auto-hide delay. */
+export async function notchPrefsSet(
+  hideOnFullscreen: boolean,
+  autoHideDelayMs: number,
+): Promise<void> {
+  if (!isTauri) return;
+  await invoke("notch_prefs_set", { hideOnFullscreen, autoHideDelayMs });
 }

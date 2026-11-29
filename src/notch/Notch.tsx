@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { useModel } from "../app/model";
+import { ISLAND_CONFIG } from "./islandConfig";
 import { springPresets } from "../motion/spring";
 import { useSpringDriver } from "../motion/useSpring";
+import { notchExpand } from "../ipc/client";
 import { Island } from "./Island";
 import { TransientLayer } from "./TransientLayer";
 
@@ -11,20 +13,40 @@ export default function Notch() {
   const hoverTimer = useRef(0);
   const leaveTimer = useRef(0);
 
-  // §3/§4 — one spring drives the whole shell. Width, height and the bottom
-  // radius all derive from --t in CSS, so the collapsed→expanded morph is one
-  // continuous animation; the momentum preset gives it the slight overshoot
-  // the island spec calls for, and interruption is automatic: the spring
-  // keeps its live value when the phase flips mid-flight.
-  const applyShell = useCallback((element: HTMLElement, t: number) => {
-    element.style.setProperty("--t", t.toFixed(4));
+  // §3/§4 — two spring values own the shell: --r rises the notch out of the
+  // sliver, --e expands it to the full island. Width, height and the bottom
+  // radius derive from both, so every transition is one continuous animation
+  // and interruption is automatic: the springs keep their live values when
+  // the phase flips mid-flight. The momentum preset gives the slight
+  // overshoot the spec calls for.
+  const applyRise = useCallback((element: HTMLElement, r: number) => {
+    element.style.setProperty("--r", r.toFixed(4));
+  }, []);
+  const applyExpand = useCallback((element: HTMLElement, e: number) => {
+    element.style.setProperty("--e", e.toFixed(4));
   }, []);
 
-  const bindShell = useSpringDriver(
-    phase === "expanded" ? 1 : 0,
-    springPresets.momentum,
-    applyShell,
+  const risen = phase === "collapsed" || phase === "expanded";
+  const bindRise = useSpringDriver(
+    risen ? 1 : 0,
+    springPresets.island,
+    applyRise,
     0,
+  );
+  const bindExpand = useSpringDriver(
+    phase === "expanded" ? 1 : 0,
+    springPresets.island,
+    applyExpand,
+    0,
+  );
+  // One stable ref drives both springs; an inline arrow would re-bind — and
+  // restart the springs from zero — on every render.
+  const bindShell = useMemo(
+    () => (node: HTMLElement | null) => {
+      bindRise(node);
+      bindExpand(node);
+    },
+    [bindRise, bindExpand],
   );
 
   useEffect(
@@ -37,27 +59,48 @@ export default function Notch() {
 
   if (phase === "hidden") return null;
 
-  // The browser preview has no native hover, so mirror the Rust phases here
-  // (140 ms enter delay, 320 ms collapse grace) to review the real motion.
+  // The browser preview has no native hover, so mirror the Rust machine
+  // here: hover intent rises the sliver, a sustained hover expands, and
+  // leaving walks expanded → collapsed → sliver on the same delays.
+  const clearTimers = () => {
+    window.clearTimeout(hoverTimer.current);
+    window.clearTimeout(leaveTimer.current);
+  };
+
+  const rise = () => setPreviewPhase("collapsed");
+
   const onEnter = () => {
     if (!isPreview) return;
-    window.clearTimeout(leaveTimer.current);
-    setPreviewPhase("hover");
-    window.clearTimeout(hoverTimer.current);
-    hoverTimer.current = window.setTimeout(
-      () => setPreviewPhase("expanded"),
-      140,
-    );
+    clearTimers();
+    hoverTimer.current = window.setTimeout(() => {
+      rise();
+      hoverTimer.current = window.setTimeout(() => {
+        setPreviewPhase("expanded");
+      }, ISLAND_CONFIG.hoverIntentDelay);
+    }, ISLAND_CONFIG.hoverIntentDelay);
   };
 
   const onLeave = () => {
     if (!isPreview) return;
-    window.clearTimeout(hoverTimer.current);
-    window.clearTimeout(leaveTimer.current);
-    leaveTimer.current = window.setTimeout(
-      () => setPreviewPhase("collapsed"),
-      320,
-    );
+    clearTimers();
+    leaveTimer.current = window.setTimeout(() => {
+      rise();
+      leaveTimer.current = window.setTimeout(
+        () => setPreviewPhase("sliver"),
+        ISLAND_CONFIG.hideDelay,
+      );
+    }, ISLAND_CONFIG.collapseDelay);
+  };
+
+  const onPointerDown = () => {
+    if (!isPreview) {
+      // Click-to-expand goes through the Rust machine so the window and the
+      // phase move together.
+      if (phase === "collapsed") void notchExpand();
+      return;
+    }
+    clearTimers();
+    if (phase === "collapsed") setPreviewPhase("expanded");
   };
 
   return (
@@ -67,6 +110,7 @@ export default function Notch() {
         ref={bindShell}
         onPointerEnter={onEnter}
         onPointerLeave={onLeave}
+        onPointerDown={onPointerDown}
       >
         <Island />
         <TransientLayer />

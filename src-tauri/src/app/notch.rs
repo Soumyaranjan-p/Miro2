@@ -16,17 +16,43 @@ use super::monitor::top_center_rect;
 use crate::ipc::types::NotchState;
 
 const WINDOW_LABEL: &str = "notch";
+const SLIVER_WIDTH: f64 = 160.0;
+const SLIVER_HEIGHT: f64 = 4.0;
 const COLLAPSED_WIDTH: f64 = 160.0;
 const COLLAPSED_HEIGHT: f64 = 38.0;
 const EXPANDED_WIDTH: f64 = 400.0;
 const EXPANDED_HEIGHT: f64 = 210.0;
 const TICK_MS: u64 = 60;
 const SLOW_TICK_EVERY: u32 = 8;
+/// The invisible hover zone around the notch; the spec asks for ~8px past
+/// the sliver, which this padding provides on every side.
 const HOVER_PADDING: i32 = 8;
+
+/// Session preferences, set from the Settings page and the global hotkey.
+#[derive(Clone, Copy)]
+pub struct NotchPrefs {
+    pub hide_on_fullscreen: bool,
+    pub auto_hide_delay_ms: u64,
+    pub disabled: bool,
+}
+
+impl Default for NotchPrefs {
+    fn default() -> Self {
+        Self {
+            hide_on_fullscreen: true,
+            auto_hide_delay_ms: 800,
+            disabled: false,
+        }
+    }
+}
 
 #[derive(Default)]
 pub struct NotchRuntime {
     phase: Mutex<NotchPhase>,
+    prefs: Mutex<NotchPrefs>,
+    /// One-shot phase requests from the frontend (click-to-expand); the
+    /// notch thread consumes them so the machine and the window agree.
+    request: Mutex<Option<NotchPhase>>,
 }
 
 impl NotchRuntime {
@@ -34,13 +60,44 @@ impl NotchRuntime {
         self.phase
             .lock()
             .map(|phase| *phase)
-            .unwrap_or(NotchPhase::Collapsed)
+            .unwrap_or(NotchPhase::Sliver)
     }
 
     fn set_phase(&self, phase: NotchPhase) {
         if let Ok(mut current) = self.phase.lock() {
             *current = phase;
         }
+    }
+
+    pub fn prefs(&self) -> NotchPrefs {
+        self.prefs.lock().map(|prefs| *prefs).unwrap_or_default()
+    }
+
+    pub fn set_prefs(&self, hide_on_fullscreen: bool, auto_hide_delay_ms: u64) {
+        if let Ok(mut prefs) = self.prefs.lock() {
+            prefs.hide_on_fullscreen = hide_on_fullscreen;
+            prefs.auto_hide_delay_ms = auto_hide_delay_ms;
+        }
+    }
+
+    /// Ctrl+Alt+N: fully hide or bring back the notch.
+    pub fn toggle_disabled(&self) -> bool {
+        let mut disabled = false;
+        if let Ok(mut prefs) = self.prefs.lock() {
+            prefs.disabled = !prefs.disabled;
+            disabled = prefs.disabled;
+        }
+        disabled
+    }
+
+    pub fn request(&self, phase: NotchPhase) {
+        if let Ok(mut slot) = self.request.lock() {
+            *slot = Some(phase);
+        }
+    }
+
+    fn take_request(&self) -> Option<NotchPhase> {
+        self.request.lock().ok().and_then(|mut slot| slot.take())
     }
 }
 
@@ -85,17 +142,17 @@ fn run(app: AppHandle) {
     let runtime = app.state::<NotchRuntime>();
     let started = Instant::now();
     let mut tracker = HoverTracker::new();
-    let mut hidden = false;
+    let mut off_screen = false;
     let mut tick: u32 = 0;
 
     hide_from_taskbar(&window);
-    if place(&window, NotchPhase::Collapsed).is_err() {
+    if place(&window, NotchPhase::Sliver).is_err() {
         return;
     }
     if window.show().is_err() {
         return;
     }
-    publish(&window, &runtime, NotchPhase::Collapsed);
+    publish(&window, &runtime, NotchPhase::Sliver);
 
     loop {
         if app.get_webview_window(WINDOW_LABEL).is_none() {
@@ -103,27 +160,54 @@ fn run(app: AppHandle) {
         }
 
         let now_ms = started.elapsed().as_millis() as u64;
+        let prefs = runtime.prefs();
 
-        if tick % SLOW_TICK_EVERY == 0 {
+        // The hotkey wins over everything: fully off until toggled back.
+        if prefs.disabled && !off_screen {
+            off_screen = true;
+            tracker.reset();
+            let _ = window.hide();
+            publish(&window, &runtime, NotchPhase::Hidden);
+        } else if !prefs.disabled && off_screen {
+            off_screen = false;
+            tracker.reset();
+            let _ = place(&window, NotchPhase::Sliver);
+            let _ = window.show();
+            publish(&window, &runtime, NotchPhase::Sliver);
+        }
+
+        if tick % SLOW_TICK_EVERY == 0 && !off_screen {
             let fullscreen = foreground_is_fullscreen(&window);
 
-            if fullscreen && !hidden {
-                hidden = true;
+            if fullscreen && prefs.hide_on_fullscreen && !off_screen {
+                off_screen = true;
                 tracker.reset();
                 let _ = window.hide();
                 publish(&window, &runtime, NotchPhase::Hidden);
-            } else if !fullscreen && hidden {
-                hidden = false;
+            } else if !fullscreen && off_screen && !prefs.disabled {
+                off_screen = false;
                 tracker.reset();
-                let _ = place(&window, NotchPhase::Collapsed);
+                let _ = place(&window, NotchPhase::Sliver);
                 let _ = window.show();
-                publish(&window, &runtime, NotchPhase::Collapsed);
-            } else if !hidden {
+                publish(&window, &runtime, NotchPhase::Sliver);
+            } else if !off_screen {
                 ensure_layout(&window, tracker.phase());
             }
         }
 
-        if !hidden {
+        // A click or a forced phase from the frontend lands here, so the
+        // machine and the window move together.
+        if let Some(phase) = runtime.take_request() {
+            if !off_screen && phase != tracker.phase() {
+                tracker.force(phase, now_ms);
+                if apply_phase(&window, tracker.phase()).is_err() {
+                    break;
+                }
+                publish(&window, &runtime, tracker.phase());
+            }
+        }
+
+        if !off_screen {
             let inside = cursor_inside(&window);
             let phase = tracker.step(inside, now_ms);
 
@@ -148,17 +232,19 @@ fn publish(window: &WebviewWindow, runtime: &NotchRuntime, phase: NotchPhase) {
 
 fn phase_label(phase: NotchPhase) -> &'static str {
     match phase {
+        NotchPhase::Sliver => "sliver",
         NotchPhase::Collapsed => "collapsed",
-        NotchPhase::Hover => "hover",
         NotchPhase::Expanded => "expanded",
-        NotchPhase::Hidden => "hidden (full-screen)",
+        NotchPhase::Hidden => "hidden (off / full-screen)",
     }
 }
 
 fn dimensions(phase: NotchPhase) -> (f64, f64) {
     match phase {
+        NotchPhase::Sliver => (SLIVER_WIDTH, SLIVER_HEIGHT),
         NotchPhase::Expanded => (EXPANDED_WIDTH, EXPANDED_HEIGHT),
-        _ => (COLLAPSED_WIDTH, COLLAPSED_HEIGHT),
+        NotchPhase::Collapsed => (COLLAPSED_WIDTH, COLLAPSED_HEIGHT),
+        NotchPhase::Hidden => (SLIVER_WIDTH, SLIVER_HEIGHT),
     }
 }
 

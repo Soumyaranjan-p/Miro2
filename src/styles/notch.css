@@ -41,20 +41,24 @@
   --danger: 255 143 133;
 }
 
-/* The island box: one spring value, --t (0 collapsed → 1 expanded), drives
-   width, height and the bottom radius together, so the morph reads as one
-   continuous animation, reverses cleanly, and stays interruptible. Pure
-   black fill; flat top edge; only the bottom corners round. */
+/* The island box: two spring values own it — --r rises the notch out of the
+   sliver (4px → 38px), --e expands it to the full island (38px → 210px).
+   Width, height and the bottom radius derive from both, so every transition
+   is one continuous animation growing downward from the top edge, and
+   interruption is automatic. Pure black fill; flat top; only the bottom
+   corners round. */
 .notch-shell {
   position: relative;
-  width: calc(160px + 240px * var(--t));
-  height: calc(38px + 172px * var(--t));
-  border-radius: 0 0 calc(16px + 14px * var(--t)) calc(16px + 14px * var(--t));
+  width: calc(160px + 240px * var(--e, 0));
+  height: calc(4px + 34px * var(--r, 0) + 172px * var(--e, 0));
+  border-radius: 0 0
+    calc(3px + 13px * var(--r, 0) + 27px * var(--e, 0))
+    calc(3px + 13px * var(--r, 0) + 27px * var(--e, 0));
   background: var(--i-fill);
   overflow: hidden;
 }
 
-/* ── collapsed layer: ring · time · visualizer, fades out fast ── */
+/* ── collapsed layer: ring · time · visualizer, fades in with the rise ── */
 
 .island-collapsed {
   position: absolute;
@@ -63,8 +67,13 @@
   align-items: center;
   justify-content: space-between;
   padding: 0 var(--i-pad-x);
-  opacity: max(0, calc(1 - var(--t) * 3));
+  opacity: 0;
   pointer-events: none;
+  transition: opacity var(--i-fade-fast) ease-out;
+}
+
+.notch-root[data-phase="collapsed"] .island-collapsed {
+  opacity: 1;
 }
 
 /* ── expanded layer: rows fade in staggered, scaling from the notch ── */
@@ -74,11 +83,13 @@
   inset: 0;
   display: flex;
   flex-direction: column;
-  opacity: clamp(0, calc((var(--t) - 0.45) * 3.2), 1);
+  opacity: 0;
   pointer-events: none;
+  transition: opacity var(--i-fade-fast) ease-out;
 }
 
 .notch-root[data-phase="expanded"] .island-expanded {
+  opacity: 1;
   pointer-events: auto;
 }
 
@@ -277,6 +288,20 @@
   min-height: 0;
 }
 
+.island-media-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The lyric strip needs a positioned box to scroll inside. */
+.island-lyrics {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
 .island-media-row {
   display: flex;
   align-items: center;
@@ -463,6 +488,12 @@
 
 .island-control-side:active {
   transform: scale(0.92);
+}
+
+/* The lyrics toggle reads as a pressed key while the lyric strip shows. */
+.island-control-side[aria-pressed="true"] {
+  color: var(--i-text);
+  background: rgb(255 255 255 / 0.14);
 }
 
 .island-control-side svg {
@@ -2172,6 +2203,10 @@
 }
 
 .settings-heading {
+  color: var(--text-tertiary);
+}
+
+.settings-hint {
   color: var(--text-tertiary);
 }
 

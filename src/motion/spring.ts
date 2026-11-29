@@ -21,6 +21,8 @@ export const springPresets = {
   momentum: { response: 0.32, damping: 0.8 },
   /** The tab indicator repositions often; keep it a touch quicker. */
   tab: { response: 0.3, damping: 1 },
+  /** The island rise/expand: ~250 ms with the spec's slight overshoot. */
+  island: { response: 0.25, damping: 0.8 },
 } satisfies Record<string, SpringConfig>;
 
 const SUBSTEP = 1 / 480;

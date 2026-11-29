@@ -1,5 +1,6 @@
 use tauri::{AppHandle, State};
 
+use crate::app::hover::NotchPhase;
 use crate::app::notch::NotchRuntime;
 use crate::media::{MediaCommand, MediaRuntime};
 use crate::usage::{store, UsageRuntime};
@@ -11,6 +12,24 @@ pub fn notch_state(runtime: State<'_, NotchRuntime>) -> NotchState {
     NotchState {
         phase: runtime.phase(),
     }
+}
+
+/// Click-to-expand: the collapsed notch is clicked, the machine jumps to
+/// expanded and the hover flow resumes from there.
+#[tauri::command]
+pub fn notch_expand(runtime: State<'_, NotchRuntime>) {
+    runtime.request(NotchPhase::Expanded);
+}
+
+/// Session preferences from the Settings page: fullscreen hiding and the
+/// collapsed→sliver auto-hide delay.
+#[tauri::command]
+pub fn notch_prefs_set(
+    runtime: State<'_, NotchRuntime>,
+    hide_on_fullscreen: bool,
+    auto_hide_delay_ms: u64,
+) {
+    runtime.set_prefs(hide_on_fullscreen, auto_hide_delay_ms);
 }
 
 /// The frontend's first read. Everything the app does not persist yet comes

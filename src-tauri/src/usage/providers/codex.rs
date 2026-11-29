@@ -122,7 +122,7 @@ fn find_key<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
 #[ignore]
 fn reads_codex_usage() {
     let output = Codex.read();
-    eprintln!("[codex] present: {}", output.present);
+
     for window in &output.windows {
         eprintln!(
             "[codex] {} percent={:?}",

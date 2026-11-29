@@ -94,7 +94,7 @@ fn read_entries(path: &PathBuf) -> Option<Vec<(i64, u64)>> {
 #[ignore]
 fn reads_zcode_usage() {
     let output = Zcode.read();
-    eprintln!("[zcode] present: {}", output.present);
+
     for (window, past_max) in output.windows.iter().zip(&output.past_maxima) {
         eprintln!(
             "[zcode] {} used={:?} past_max={:?}",

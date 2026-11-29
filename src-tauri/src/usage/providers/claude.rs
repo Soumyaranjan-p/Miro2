@@ -163,7 +163,7 @@ impl Provider for Claude {
 #[ignore]
 fn reads_claude_usage() {
     let output = Claude.read();
-    eprintln!("[claude] present: {}", output.present);
+
     for (window, past_max) in output.windows.iter().zip(&output.past_maxima) {
         eprintln!(
             "[claude] {} used={:?} past_max={:?}",

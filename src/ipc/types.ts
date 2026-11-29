@@ -10,7 +10,7 @@ export type PageId =
   | "system"
   | "settings";
 
-export type NotchPhase = "collapsed" | "hover" | "expanded" | "hidden";
+export type NotchPhase = "sliver" | "collapsed" | "expanded" | "hidden";
 export type ThemeMode = "dark" | "light" | "system";
 export type Lang = "en" | "id";
 

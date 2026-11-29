@@ -144,16 +144,17 @@ fn run(app: AppHandle, rx: Receiver<MediaCommand>) {
     }
 }
 
-/// Ticks speed up while the notch shows a page (500 ms keeps the scrubber
-/// glued to YouTube) and slow down when it is hidden (2 s).
+/// Ticks speed up while the notch is visible with content (500 ms keeps the
+/// scrubber glued to YouTube) and slow down when only the sliver shows or
+/// the notch is off (2 s).
 fn tick_for_phase(app: &AppHandle) -> u64 {
     let phase = app
         .try_state::<NotchRuntime>()
         .map(|runtime| runtime.phase())
-        .unwrap_or(NotchPhase::Collapsed);
+        .unwrap_or(NotchPhase::Sliver);
     match phase {
-        NotchPhase::Expanded | NotchPhase::Hover => 500,
-        NotchPhase::Collapsed => TICK_MS,
+        NotchPhase::Expanded | NotchPhase::Collapsed => 500,
+        NotchPhase::Sliver => 1_000,
         NotchPhase::Hidden => 2_000,
     }
 }

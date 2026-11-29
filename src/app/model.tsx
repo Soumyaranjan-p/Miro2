@@ -62,7 +62,7 @@ interface NotchModel {
 
 const ModelContext = createContext<NotchModel | null>(null);
 
-const PHASES: NotchPhase[] = ["collapsed", "hover", "expanded", "hidden"];
+const PHASES: NotchPhase[] = ["sliver", "collapsed", "expanded", "hidden"];
 
 function readPhase(value: string | null): NotchPhase | null {
   return PHASES.find((phase) => phase === value) ?? null;
@@ -341,7 +341,7 @@ export function NotchProvider({ children }: { children: ReactNode }) {
   // already expanded, and a hidden Focus page is never forced).
   const prevPhaseRef = useRef<NotchPhase | null>(null);
   const phase: NotchPhase =
-    forcedPhase ?? previewPhase ?? snapshot?.notch.phase ?? "collapsed";
+    forcedPhase ?? previewPhase ?? snapshot?.notch.phase ?? "sliver";
 
   useEffect(() => {
     const prev = prevPhaseRef.current;
