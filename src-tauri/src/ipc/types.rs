@@ -60,28 +60,36 @@ pub struct LyricsState {
     pub active_index: u32,
 }
 
-#[derive(Clone, Serialize)]
+/// The focus timer counts from timestamps: `end_at_ms` is the wall-clock
+/// moment the running session ends, so throttling and PC sleep stay honest.
+/// While paused, `paused_ms` holds the remaining time instead.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FocusState {
     pub running: bool,
     pub kind: String,
     pub round: u32,
     pub rounds_total: u32,
-    pub remaining_ms: u64,
+    pub end_at_ms: u64,
+    pub paused_ms: u64,
     pub total_ms: u64,
+    pub minutes: u32,
+    pub completed_today: u32,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WaterEntry {
     pub at_ms: u64,
     pub ml: u32,
 }
 
-#[derive(Clone, Serialize)]
+/// `goal_ml: None` = the user has not set a goal yet; the UI shows the goal
+/// prompt instead of a silent default.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WaterState {
-    pub goal_ml: u32,
+    pub goal_ml: Option<u32>,
     pub bottle_ml: u32,
     pub today_ml: u32,
     pub entries: Vec<WaterEntry>,
@@ -89,7 +97,19 @@ pub struct WaterState {
     pub active_to: String,
 }
 
-#[derive(Clone, Serialize)]
+/// What a shelf tile holds. Serialized lowercase to match the frontend's
+/// `ShelfKind` union; an older state file without a kind loads as `File`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ShelfKind {
+    #[default]
+    File,
+    Dir,
+    Link,
+    Text,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShelfItem {
     pub id: String,
@@ -98,15 +118,33 @@ pub struct ShelfItem {
     pub is_dir: bool,
     pub size_bytes: Option<u64>,
     pub added_at: u64,
+    /// Computed at read time; a file that moved or vanished stays on the
+    /// shelf, dimmed, until the user removes it.
+    pub exists: bool,
+    /// A file, a folder, a link or a text note.
+    #[serde(default)]
+    pub kind: ShelfKind,
+    /// The payload of a link or text item.
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TodoItem {
     pub id: String,
     pub title: String,
     pub done: bool,
     pub due_at: Option<u64>,
+}
+
+/// Master audio output level, polled from Core Audio.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct VolumeState {
+    /// 0–100.
+    pub volume: u32,
+    pub muted: bool,
 }
 
 /// Mirrors `AppSnapshot` in `src/ipc/types.ts`.
@@ -122,6 +160,7 @@ pub struct AppSnapshot {
     pub water: WaterState,
     pub shelf: Vec<ShelfItem>,
     pub todo: Vec<TodoItem>,
+    pub volume: VolumeState,
 }
 
 const PAGES: [&str; 9] = [
@@ -136,10 +175,14 @@ const PAGES: [&str; 9] = [
     "settings",
 ];
 
-/// The first snapshot the frontend asks for. Everything the app does not
-/// persist yet starts from a sensible, empty state — no demo data in a real
-/// build.
-pub fn default_snapshot(phase: NotchPhase) -> AppSnapshot {
+/// The first snapshot the frontend asks for. The persisted state fills the
+/// mutable blocks; everything else starts from a sensible, empty state.
+pub fn build_snapshot(
+    phase: NotchPhase,
+    persisted: &crate::state::PersistedState,
+    focus: FocusState,
+    volume: VolumeState,
+) -> AppSnapshot {
     AppSnapshot {
         version: 1,
         notch: NotchSnapshot {
@@ -165,24 +208,11 @@ pub fn default_snapshot(phase: NotchPhase) -> AppSnapshot {
             lines: Vec::new(),
             active_index: 0,
         },
-        focus: FocusState {
-            running: false,
-            kind: String::from("focus"),
-            round: 1,
-            rounds_total: 4,
-            remaining_ms: 25 * 60_000,
-            total_ms: 25 * 60_000,
-        },
-        water: WaterState {
-            goal_ml: 2_000,
-            bottle_ml: 500,
-            today_ml: 0,
-            entries: Vec::new(),
-            active_from: String::from("08:00"),
-            active_to: String::from("22:00"),
-        },
-        shelf: Vec::new(),
-        todo: Vec::new(),
+        focus,
+        water: crate::state::water::water_state(&persisted.water),
+        shelf: persisted.shelf.clone(),
+        todo: persisted.todo.clone(),
+        volume,
     }
 }
 

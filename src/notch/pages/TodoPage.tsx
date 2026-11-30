@@ -1,48 +1,180 @@
-import { formatDue } from "../../app/format";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+
 import { useModel } from "../../app/model";
-import { CheckIcon } from "../../ui/icons";
+import { formatDue } from "../../app/format";
+import { CheckIcon, CloseIcon, PlusIcon } from "../../ui/icons";
+import { TextField } from "../../ui/kit";
 import { EmptyState } from "./EmptyState";
 
+/**
+ * To-do. A real input adds on Enter or the + button (empty is refused);
+ * rows complete with the round check, delete with the x, and edit in place
+ * on double-click. While any input is active the notch holds itself open and
+ * focused — `notch_typing` keeps the Rust machine from walking it down
+ * mid-sentence; blur releases.
+ */
 export function TodoPage() {
-  const { snapshot, toggleTodo } = useModel();
-  const items = snapshot.todo.slice(0, 4);
-  const done = snapshot.todo.filter((item) => item.done).length;
+  const { snapshot, addTodo, toggleTodo, deleteTodo, renameTodo, setTyping } = useModel();
+  const todo = snapshot.todo;
+  const [draft, setDraft] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const editRef = useRef<HTMLInputElement>(null);
+  const rejected = useRef(false);
 
-  if (items.length === 0) {
-    return (
-      <EmptyState
-        title="Nothing due"
-        hint="Add a task and the notch will remind you."
-      />
-    );
-  }
+  const done = todo.filter((item) => item.done).length;
+  const open = todo.length - done;
+
+  const submit = () => {
+    const clean = draft.trim();
+    if (!clean) {
+      // Refuse quietly: nudge the field, keep the focus where typing was.
+      rejected.current = true;
+      inputRef.current?.classList.remove("miro-reject");
+      void inputRef.current?.offsetWidth;
+      inputRef.current?.classList.add("miro-reject");
+      window.setTimeout(() => inputRef.current?.classList.remove("miro-reject"), 400);
+      return;
+    }
+    addTodo(clean);
+    setDraft("");
+    inputRef.current?.focus();
+  };
+
+  const startEdit = (id: string, title: string) => {
+    setEditingId(id);
+    setEditDraft(title);
+    requestAnimationFrame(() => editRef.current?.select());
+  };
+
+  const commitEdit = () => {
+    if (editingId === null) return;
+    const clean = editDraft.trim();
+    if (clean) renameTodo(editingId, clean);
+    setEditingId(null);
+    // The edit field unmounts on commit, so its blur never fires: release
+    // the typing hold here or the notch stays held open afterwards.
+    setTyping(false);
+    editRef.current?.blur();
+  };
+
+  const onEditKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Escape") {
+      setEditingId(null);
+      setTyping(false);
+    }
+  };
+
+  // The newest task leads; completed ones keep their place below.
+  const rows = [...todo].sort((a, b) => {
+    if (a.done !== b.done) return a.done ? 1 : -1;
+    return 0;
+  });
+
+  useEffect(
+    () => () => {
+      // Leaving the page releases the hold even on an abrupt unmount.
+      setTyping(false);
+    },
+    [setTyping],
+  );
 
   return (
     <div className="page todo-page">
-      <ul className="todo-list">
-        {items.map((item) => (
-          <li key={item.id} className="todo-row" data-done={item.done ? "true" : undefined}>
-            <button
-              type="button"
-              role="checkbox"
-              aria-checked={item.done}
-              aria-label={item.title}
-              className="todo-check"
-              onClick={() => toggleTodo(item.id)}
-            >
-              {item.done ? <CheckIcon width={11} height={11} /> : null}
-            </button>
-            <span className="todo-title t-body">{item.title}</span>
-            {item.dueAt !== null ? (
-              <span className="todo-due t-meta tnum">{formatDue(item.dueAt)}</span>
-            ) : null}
-          </li>
-        ))}
-      </ul>
+      <div className="todo-add">
+        <TextField
+          ref={inputRef}
+          className="todo-add-field"
+          aria-label="New task"
+          placeholder="Add a task…"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onSubmitValue={submit}
+          onFocus={() => setTyping(true)}
+          onBlur={() => setTyping(false)}
+        />
+        <button
+          type="button"
+          className="todo-add-button"
+          aria-label="Add task"
+          onClick={submit}
+          tabIndex={-1}
+        >
+          <PlusIcon />
+        </button>
+      </div>
 
-      <p className="t-meta todo-count">
-        {done} of {snapshot.todo.length} done
-      </p>
+      {todo.length === 0 ? (
+        <EmptyState
+          title="Nothing yet"
+          hint="Type above and press Enter."
+        />
+      ) : (
+        <>
+          <ul className="todo-list">
+            {rows.slice(0, 8).map((item) => (
+              <li
+                key={item.id}
+                className="todo-row"
+                data-done={item.done ? "true" : undefined}
+              >
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={item.done}
+                  aria-label={item.done ? `Reopen: ${item.title}` : `Complete: ${item.title}`}
+                  className="todo-check"
+                  onClick={() => toggleTodo(item.id)}
+                >
+                  {item.done ? <CheckIcon width={11} height={11} /> : null}
+                </button>
+
+                {editingId === item.id ? (
+                  <TextField
+                    ref={editRef}
+                    className="todo-edit-field"
+                    aria-label="Edit task"
+                    value={editDraft}
+                    autoFocus
+                    onChange={(event) => setEditDraft(event.target.value)}
+                    onSubmitValue={commitEdit}
+                    onKeyDown={onEditKey}
+                    onBlur={commitEdit}
+                    onFocus={() => setTyping(true)}
+                  />
+                ) : (
+                  <span
+                    className="todo-title t-body"
+                    onDoubleClick={() => startEdit(item.id, item.title)}
+                    title="Double-click to edit"
+                  >
+                    {item.title}
+                  </span>
+                )}
+
+                {item.dueAt !== null && editingId !== item.id ? (
+                  <span className="todo-due t-meta tnum">{formatDue(item.dueAt)}</span>
+                ) : null}
+
+                <button
+                  type="button"
+                  className="todo-delete"
+                  aria-label={`Delete: ${item.title}`}
+                  tabIndex={-1}
+                  onClick={() => deleteTodo(item.id)}
+                >
+                  <CloseIcon width={11} height={11} />
+                </button>
+              </li>
+            ))}
+          </ul>
+
+          <p className="t-meta todo-count tnum">
+            {open} open · {done} done
+          </p>
+        </>
+      )}
     </div>
   );
 }

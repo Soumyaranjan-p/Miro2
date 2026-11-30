@@ -13,11 +13,19 @@ import {
   getAppSnapshot,
   controlMedia,
   driftSystemState,
+  focusPause,
+  focusResume,
+  focusSetMinutes,
+  focusStart,
+  focusStop,
   isTauri,
   mockBluetoothState,
   mockPowerState,
   mockSystemState,
+  notchExpand,
+  notchTyping,
   onBluetoothUpdate,
+  onFocusCompleted,
   onFocusUpdate,
   onLyricsUpdate,
   onMediaUpdate,
@@ -27,17 +35,43 @@ import {
   onShelfUpdate,
   onSystemUpdate,
   onTodoUpdate,
+  onVolumeUpdate,
   onWaterUpdate,
+  onDragDrop,
+  setMuted,
+  setVolume as setVolumeCommand,
+  shelfAdd,
+  shelfClear,
+  shelfOpen,
+  shelfRefresh,
+  shelfRemove,
+  todoAdd,
+  todoDelete,
+  todoRename,
+  todoToggle,
+  waterAdd as waterAddCommand,
+  waterSetGoal as waterSetGoalCommand,
+  waterUndo as waterUndoCommand,
 } from "../ipc/client";
 import type {
   AppSnapshot,
   BluetoothState,
+  FocusState,
   NotchPhase,
   PageId,
   PowerState,
   SystemState,
 } from "../ipc/types";
+import { chime } from "./chime";
 import { PAGE_IDS } from "./pages";
+
+/** Remaining ms on the timer, from timestamps — never a stored counter. */
+export function focusRemaining(focus: FocusState): number {
+  if (focus.running) {
+    return Math.max(0, focus.endAtMs - Date.now());
+  }
+  return Math.max(0, focus.pausedMs);
+}
 
 interface NotchModel {
   snapshot: AppSnapshot;
@@ -48,16 +82,34 @@ interface NotchModel {
   system: SystemState | null;
   power: PowerState | null;
   bluetooth: BluetoothState | null;
+  /** A wall-clock beat (250 ms) while a session runs, so countdowns tick. */
+  now: number;
+  /** True while an OS drag is over the notch; the shelf page shows its drop target. */
+  dragActive: boolean;
   setPage: (page: PageId) => void;
   setPreviewPhase: (phase: NotchPhase | null) => void;
   togglePlay: () => void;
   seek: (ms: number) => void;
   nextTrack: () => void;
   previousTrack: () => void;
-  drink: () => void;
+  setVolume: (percent: number) => void;
+  toggleMute: () => void;
+  startFocus: (minutes: number) => void;
+  pauseFocus: () => void;
+  resumeFocus: () => void;
+  stopFocus: () => void;
+  rememberFocusMinutes: (minutes: number) => void;
+  addTodo: (title: string) => void;
   toggleTodo: (id: string) => void;
-  toggleFocus: () => void;
-  endFocus: () => void;
+  deleteTodo: (id: string) => void;
+  renameTodo: (id: string, title: string) => void;
+  setWaterGoal: (litres: number) => void;
+  drink: (ml: number) => void;
+  undoDrink: () => void;
+  removeShelfItem: (id: string) => void;
+  clearShelf: () => void;
+  openShelfItem: (path: string, reveal?: boolean) => void;
+  setTyping: (active: boolean) => void;
 }
 
 const ModelContext = createContext<NotchModel | null>(null);
@@ -106,6 +158,25 @@ function useMinuteClock(): Date {
   return now;
 }
 
+/**
+ * A wall-clock tick while something counts down. The timestamp maths lives in
+ * the pages; this just supplies the beat so a render happens — throttled
+ * tabs, sleeping PCs and background throttling all stay honest because the
+ * truth is recomputed from `endAtMs - now` on every tick.
+ */
+function useCountdownBeat(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(timer);
+  }, [active]);
+
+  return now;
+}
+
 function patchSnapshot(
   update: (snapshot: AppSnapshot) => AppSnapshot,
 ): (snapshot: AppSnapshot | null) => AppSnapshot | null {
@@ -118,10 +189,13 @@ export function NotchProvider({ children }: { children: ReactNode }) {
   const [system, setSystem] = useState<SystemState | null>(null);
   const [power, setPower] = useState<PowerState | null>(null);
   const [bluetooth, setBluetooth] = useState<BluetoothState | null>(null);
+  const [dragActive, setDragActive] = useState(false);
   const clock = useMinuteClock();
   // A seek races the next poll: SMTC reports the old position for a beat
   // after the command, and painting it would yank the scrubber backwards.
   const seekGuardRef = useRef<{ targetMs: number; at: number } | null>(null);
+  // Mute remembers the level before the mute so unmute restores it.
+  const preMuteVolumeRef = useRef<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -172,6 +246,7 @@ export function NotchProvider({ children }: { children: ReactNode }) {
     watch(onShelfUpdate, (current, shelf) => ({ ...current, shelf }));
     watch(onTodoUpdate, (current, todo) => ({ ...current, todo }));
     watch(onSettingsUpdate, (current, settings) => ({ ...current, settings }));
+    watch(onVolumeUpdate, (current, volume) => ({ ...current, volume }));
 
     const subscribeSide = <T,>(
       subscribe: (handler: (value: T) => void) => Promise<() => void>,
@@ -186,11 +261,49 @@ export function NotchProvider({ children }: { children: ReactNode }) {
     subscribeSide(onPowerUpdate, setPower);
     subscribeSide(onBluetoothUpdate, setBluetooth);
 
+    // A session just ended somewhere: the chime plays unless the user turned
+    // it off in Settings.
+    subscribeSide(onFocusCompleted, (kind) => {
+      setSnapshot((current) => {
+        if (current?.settings.focusSound !== false) chime(kind === "focus");
+        return current;
+      });
+    });
+
+    // OS drag-and-drop: a drag entering the notch expands it onto the shelf
+    // page and lights the drop target; the drop lands its paths on the shelf.
+    if (isTauri) {
+      onDragDrop({
+        onEnter: () => {
+          setDragActive(true);
+          setSnapshot((current) =>
+            current ? { ...current, notch: { ...current.notch, page: "shelf" } } : current,
+          );
+          void notchExpand();
+        },
+        onDrop: (paths) => {
+          setDragActive(false);
+          void shelfAdd(paths);
+        },
+        onLeave: () => setDragActive(false),
+      }).then((stop) => {
+        if (cancelled) stop();
+        else stops.push(stop);
+      });
+
+      // Re-check stored paths once at startup: vanished files dim instead of
+      // vanishing silently.
+      void shelfRefresh();
+    }
+
     return () => {
       cancelled = true;
       stops.forEach((stop) => stop());
     };
   }, []);
+
+  const focusRunning = snapshot?.focus.running ?? false;
+  const now = useCountdownBeat(focusRunning);
 
   // Preview clock: keep the mock timeline moving so motion can be judged live.
   useEffect(() => {
@@ -217,25 +330,6 @@ export function NotchProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(timer);
   }, [snapshot?.media?.playing]);
 
-  // Preview countdown for the focus page.
-  useEffect(() => {
-    if (isTauri || !snapshot?.focus?.running) return;
-    const timer = window.setInterval(() => {
-      setSnapshot(
-        patchSnapshot((current) => {
-          const focus = current.focus;
-          if (!focus.running) return current;
-          const remainingMs = Math.max(0, focus.remainingMs - 1000);
-          return {
-            ...current,
-            focus: { ...focus, remainingMs, running: remainingMs > 0 },
-          };
-        }),
-      );
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [snapshot?.focus?.running]);
-
   // Preview system stats: the meters drift like a real machine so the
   // smooth-update motion can be judged in a browser tab.
   useEffect(() => {
@@ -245,6 +339,33 @@ export function NotchProvider({ children }: { children: ReactNode }) {
     }, 2000);
     return () => window.clearInterval(timer);
   }, []);
+
+  // Preview session completion: when the wall clock passes the end, count the
+  // round, chime, and rest the timer — the same visible outcome the Rust
+  // thread produces with its notification.
+  useEffect(() => {
+    if (isTauri) return;
+    if (!snapshot?.focus.running) return;
+    const focus = snapshot.focus;
+    if (focus.endAtMs <= Date.now()) {
+      setSnapshot(
+        patchSnapshot((current) => ({
+          ...current,
+          focus: {
+            ...current.focus,
+            running: false,
+            endAtMs: 0,
+            pausedMs: 0,
+            completedToday:
+              current.focus.kind === "focus"
+                ? current.focus.completedToday + 1
+                : current.focus.completedToday,
+          },
+        })),
+      );
+      if (snapshot.settings.focusSound !== false) chime(focus.kind === "focus");
+    }
+  }, [now, snapshot?.focus, snapshot?.settings.focusSound, isTauri, snapshot]);
 
   const setPage = useCallback((page: PageId) => {
     setSnapshot(
@@ -289,25 +410,181 @@ export function NotchProvider({ children }: { children: ReactNode }) {
     void controlMedia("previous");
   }, []);
 
-  const drink = useCallback(() => {
+  /* ── volume ── */
+
+  const setVolume = useCallback((percent: number) => {
+    const clamped = Math.min(100, Math.max(0, Math.round(percent)));
+    setSnapshot(
+      patchSnapshot((current) => ({
+        ...current,
+        volume: { volume: clamped, muted: false },
+      })),
+    );
+    preMuteVolumeRef.current = clamped;
+    void setVolumeCommand(clamped);
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    let muting = false;
     setSnapshot(
       patchSnapshot((current) => {
-        const water = current.water;
-        if (water.todayMl >= water.goalMl) return current;
-        const ml = Math.min(water.bottleMl, water.goalMl - water.todayMl);
+        const muted = !current.volume.muted;
+        muting = muted;
         return {
           ...current,
-          water: {
-            ...water,
-            todayMl: water.todayMl + ml,
-            entries: [...water.entries, { atMs: Date.now(), ml }],
+          volume: {
+            volume: muted
+              ? 0
+              : (preMuteVolumeRef.current ?? Math.max(current.volume.volume, 15)),
+            muted,
+          },
+        };
+      }),
+    );
+    if (muting) {
+      const before = snapshot?.volume.volume ?? 40;
+      preMuteVolumeRef.current = before > 0 ? before : 40;
+      void setMuted(true);
+    } else {
+      const restore = preMuteVolumeRef.current ?? 40;
+      void setVolumeCommand(restore);
+      void setMuted(false);
+    }
+  }, [snapshot?.volume.volume]);
+
+  /* ── deep work ── */
+
+  const startFocus = useCallback((minutes: number) => {
+    if (isTauri) {
+      void focusStart(minutes);
+      return;
+    }
+    const totalMs = minutes * 60_000;
+    setSnapshot(
+      patchSnapshot((current) => ({
+        ...current,
+        focus: {
+          ...current.focus,
+          running: true,
+          kind: "focus",
+          endAtMs: Date.now() + totalMs,
+          pausedMs: 0,
+          totalMs,
+          minutes,
+        },
+      })),
+    );
+  }, []);
+
+  const pauseFocus = useCallback(() => {
+    if (isTauri) {
+      void focusPause();
+      return;
+    }
+    setSnapshot(
+      patchSnapshot((current) => {
+        const focus = current.focus;
+        if (!focus.running) return current;
+        return {
+          ...current,
+          focus: {
+            ...focus,
+            running: false,
+            pausedMs: Math.max(0, focus.endAtMs - Date.now()),
+            endAtMs: 0,
           },
         };
       }),
     );
   }, []);
 
+  const resumeFocus = useCallback(() => {
+    if (isTauri) {
+      void focusResume();
+      return;
+    }
+    setSnapshot(
+      patchSnapshot((current) => {
+        const focus = current.focus;
+        if (focus.running || focus.pausedMs <= 0) return current;
+        return {
+          ...current,
+          focus: { ...focus, running: true, endAtMs: Date.now() + focus.pausedMs, pausedMs: 0 },
+        };
+      }),
+    );
+  }, []);
+
+  const stopFocus = useCallback(() => {
+    if (isTauri) {
+      void focusStop();
+      return;
+    }
+    setSnapshot(
+      patchSnapshot((current) => ({
+        ...current,
+        focus: {
+          ...current.focus,
+          running: false,
+          kind: "focus",
+          endAtMs: 0,
+          pausedMs: 0,
+          totalMs: current.focus.minutes * 60_000,
+        },
+      })),
+    );
+  }, []);
+
+  const rememberFocusMinutes = useCallback((minutes: number) => {
+    if (isTauri) {
+      void focusSetMinutes(minutes);
+      return;
+    }
+    setSnapshot(
+      patchSnapshot((current) => ({
+        ...current,
+        focus: {
+          ...current.focus,
+          minutes,
+          totalMs:
+            !current.focus.running && current.focus.pausedMs === 0
+              ? minutes * 60_000
+              : current.focus.totalMs,
+        },
+      })),
+    );
+  }, []);
+
+  /* ── to-do ── */
+
+  const addTodo = useCallback((title: string) => {
+    const clean = title.trim();
+    if (!clean) return;
+    if (isTauri) {
+      void todoAdd(clean);
+      return;
+    }
+    setSnapshot(
+      patchSnapshot((current) => ({
+        ...current,
+        todo: [
+          ...current.todo,
+          {
+            id: `todo-${Date.now()}`,
+            title: clean,
+            done: false,
+            dueAt: null,
+          },
+        ],
+      })),
+    );
+  }, []);
+
   const toggleTodo = useCallback((id: string) => {
+    if (isTauri) {
+      void todoToggle(id);
+      return;
+    }
     setSnapshot(
       patchSnapshot((current) => ({
         ...current,
@@ -318,22 +595,139 @@ export function NotchProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
-  const toggleFocus = useCallback(() => {
+  const deleteTodo = useCallback((id: string) => {
+    if (isTauri) {
+      void todoDelete(id);
+      return;
+    }
     setSnapshot(
       patchSnapshot((current) => ({
         ...current,
-        focus: { ...current.focus, running: !current.focus.running },
+        todo: current.todo.filter((item) => item.id !== id),
       })),
     );
   }, []);
 
-  const endFocus = useCallback(() => {
+  const renameTodo = useCallback((id: string, title: string) => {
+    const clean = title.trim();
+    if (!clean) return;
+    if (isTauri) {
+      void todoRename(id, clean);
+      return;
+    }
     setSnapshot(
       patchSnapshot((current) => ({
         ...current,
-        focus: { ...current.focus, running: false, remainingMs: 0 },
+        todo: current.todo.map((item) =>
+          item.id === id ? { ...item, title: clean } : item,
+        ),
       })),
     );
+  }, []);
+
+  /* ── water ── */
+
+  const setWaterGoal = useCallback((litres: number) => {
+    // Litres in, millilitres out; the prompt validates the range first.
+    const goalMl = Math.round(litres * 1000);
+    if (goalMl < 500 || goalMl > 10_000) return;
+    if (isTauri) {
+      void waterSetGoalCommand(goalMl);
+      return;
+    }
+    setSnapshot(
+      patchSnapshot((current) => ({
+        ...current,
+        water: { ...current.water, goalMl },
+      })),
+    );
+  }, []);
+
+  const drink = useCallback((ml: number) => {
+    const amount = Math.round(ml);
+    if (amount <= 0) return;
+    if (isTauri) {
+      void waterAddCommand(amount);
+      return;
+    }
+    setSnapshot(
+      patchSnapshot((current) => {
+        const water = current.water;
+        const goal = water.goalMl ?? Infinity;
+        // A little over the goal is allowed; the ring just fills past 100%.
+        const room = goal === Infinity ? amount : goal + 1_000 - water.todayMl;
+        const added = Math.min(amount, room);
+        if (added <= 0) return current;
+        return {
+          ...current,
+          water: {
+            ...water,
+            todayMl: water.todayMl + added,
+            entries: [...water.entries, { atMs: Date.now(), ml: added }],
+          },
+        };
+      }),
+    );
+  }, []);
+
+  const undoDrink = useCallback(() => {
+    if (isTauri) {
+      void waterUndoCommand();
+      return;
+    }
+    setSnapshot(
+      patchSnapshot((current) => {
+        const entries = [...current.water.entries];
+        const last = entries.pop();
+        if (!last) return current;
+        return {
+          ...current,
+          water: {
+            ...current.water,
+            entries,
+            todayMl: Math.max(0, current.water.todayMl - last.ml),
+          },
+        };
+      }),
+    );
+  }, []);
+
+  /* ── shelf ── */
+
+  const removeShelfItem = useCallback((id: string) => {
+    if (isTauri) {
+      void shelfRemove(id);
+      return;
+    }
+    setSnapshot(
+      patchSnapshot((current) => ({
+        ...current,
+        shelf: current.shelf.filter((item) => item.id !== id),
+      })),
+    );
+  }, []);
+
+  const clearShelf = useCallback(() => {
+    if (isTauri) {
+      void shelfClear();
+      return;
+    }
+    setSnapshot(
+      patchSnapshot((current) => ({ ...current, shelf: [] })),
+    );
+  }, []);
+
+  const openShelfItem = useCallback((path: string, reveal = false) => {
+    if (isTauri) {
+      void shelfOpen(path, reveal);
+      return;
+    }
+    // Preview: nothing to open in a browser tab.
+    if (import.meta.env.DEV) console.info("[preview] open", path, reveal);
+  }, []);
+
+  const setTyping = useCallback((active: boolean) => {
+    void notchTyping(active);
   }, []);
 
   // §16 wayfinding — a fresh expansion always opens on Focus: the notch's
@@ -366,33 +760,65 @@ export function NotchProvider({ children }: { children: ReactNode }) {
       system: isTauri ? system : mockSystemState(),
       power: isTauri ? power : mockPowerState(),
       bluetooth: isTauri ? bluetooth : mockBluetoothState(),
+      now,
+      dragActive,
       setPage,
       setPreviewPhase,
       togglePlay,
       seek,
       nextTrack,
       previousTrack,
-      drink,
+      setVolume,
+      toggleMute,
+      startFocus,
+      pauseFocus,
+      resumeFocus,
+      stopFocus,
+      rememberFocusMinutes,
+      addTodo,
       toggleTodo,
-      toggleFocus,
-      endFocus,
+      deleteTodo,
+      renameTodo,
+      setWaterGoal,
+      drink,
+      undoDrink,
+      removeShelfItem,
+      clearShelf,
+      openShelfItem,
+      setTyping,
     };
   }, [
     snapshot,
     phase,
     clock,
+    now,
     system,
     power,
     bluetooth,
+    dragActive,
     setPage,
     togglePlay,
     seek,
     nextTrack,
     previousTrack,
-    drink,
+    setVolume,
+    toggleMute,
+    startFocus,
+    pauseFocus,
+    resumeFocus,
+    stopFocus,
+    rememberFocusMinutes,
+    addTodo,
     toggleTodo,
-    toggleFocus,
-    endFocus,
+    deleteTodo,
+    renameTodo,
+    setWaterGoal,
+    drink,
+    undoDrink,
+    removeShelfItem,
+    clearShelf,
+    openShelfItem,
+    setTyping,
   ]);
 
   if (!value) return null;

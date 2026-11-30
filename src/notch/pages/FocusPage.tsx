@@ -1,88 +1,166 @@
-import { formatDuration } from "../../app/format";
-import { useModel } from "../../app/model";
-import type { FocusState } from "../../ipc/types";
-import { IconButton } from "../controls/IconButton";
-import { CheckIcon, PauseIcon, PlayIcon } from "../../ui/icons";
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 
-const KIND_LABEL: Record<FocusState["kind"], string> = {
+import { focusRemaining, useModel } from "../../app/model";
+import { formatDuration } from "../../app/format";
+import { Button } from "../../stageshow-kit/controls/Button";
+import { TextField } from "../../ui/kit";
+import { CheckIcon, PauseIcon, PlayIcon } from "../../ui/icons";
+import { IconButton } from "../controls/IconButton";
+
+const KIND_LABEL: Record<string, string> = {
   focus: "Deep work",
   short: "Short break",
   long: "Long break",
 };
 
+const PRESETS = [25, 50, 90];
+
 /**
- * The focus notch, ported from prototypes/focus-notch.html and wired to the
- * real model: caption from the session kind, round counter as the title, the
- * model clock as the big time, pause = toggleFocus, done = endFocus, and the
- * linear bar driven by remaining/total. Pause stays a quiet dark key so the
- * accent done button remains the only bright element on the surface.
+ * Deep work. Idle: three preset lengths plus a custom field, Start begins
+ * the session. Running or paused: the countdown derives from timestamps on
+ * every beat (`endAtMs - now`), so throttling and sleep stay honest; pause
+ * holds, stop resets. The Rust thread owns the round hand-over and the
+ * notification; the chime arrives as `focus:completed`.
  */
 export function FocusPage() {
-  const { snapshot, toggleFocus, endFocus } = useModel();
+  const {
+    snapshot,
+    startFocus,
+    pauseFocus,
+    resumeFocus,
+    stopFocus,
+    rememberFocusMinutes,
+    setTyping,
+  } = useModel();
   const focus = snapshot.focus;
 
-  const progress = Math.min(
-    1,
-    Math.max(0, 1 - focus.remainingMs / Math.max(1, focus.totalMs)),
-  );
+  const [custom, setCustom] = useState("");
+
+  const running = focus.running;
+  const paused = !running && focus.pausedMs > 0;
+  const remaining = focusRemaining(focus);
+  const minutes = focus.minutes;
+
+  const progress = running
+    ? Math.min(1, Math.max(0, 1 - remaining / Math.max(1, focus.totalMs)))
+    : paused
+      ? Math.min(1, Math.max(0, 1 - remaining / Math.max(1, focus.totalMs)))
+      : 0;
+
+  const pick = (value: number) => {
+    rememberFocusMinutes(value);
+  };
+
+  const startCustom = (value: string) => {
+    const parsed = Number.parseInt(value, 10);
+    if (Number.isNaN(parsed)) return;
+    const minutes = Math.min(240, Math.max(1, parsed));
+    rememberFocusMinutes(minutes);
+    startFocus(minutes);
+  };
+
+  const caption = running
+    ? `${KIND_LABEL[focus.kind] ?? "Deep work"} · Round ${focus.round} of ${focus.roundsTotal}`
+    : paused
+      ? "Paused — resume when ready"
+      : `${KIND_LABEL[focus.kind] ?? "Deep work"} · ${formatDuration(minutes * 60_000)} ready`;
 
   const next =
-    focus.running || focus.remainingMs > 0
-      ? focus.kind === "focus"
-        ? "Next · Break after this round"
-        : "Next · Back to work after this break"
-      : "Paused — resume when ready";
+    running && focus.kind === "focus"
+      ? "Break after this round"
+      : running
+        ? "Back to work after this break"
+        : null;
 
   return (
     <div className="page focus-page">
-      <div className="focus-row">
-        <div className="focus-info">
-          <p className="t-label focus-caption">{KIND_LABEL[focus.kind]}</p>
-          <p className="t-body focus-title">
-            Round {focus.round} of {focus.roundsTotal}
+      {running || paused ? (
+        <div className="focus-run">
+          <div className="focus-row">
+            <div className="focus-info">
+              <p className="t-label focus-caption">{caption}</p>
+              <p className="t-body focus-title tnum">
+                {focus.completedToday} session
+                {focus.completedToday === 1 ? "" : "s"} done today
+              </p>
+            </div>
+
+            <span className="focus-big-time t-display tnum">
+              {formatDuration(remaining)}
+            </span>
+
+            {running ? (
+              <IconButton tone="quiet" label="Pause" onClick={pauseFocus}>
+                <PauseIcon />
+              </IconButton>
+            ) : (
+              <IconButton tone="quiet" label="Resume" onClick={resumeFocus}>
+                <PlayIcon />
+              </IconButton>
+            )}
+            <IconButton tone="accent" label="Stop this session" onClick={stopFocus}>
+              <CheckIcon />
+            </IconButton>
+          </div>
+
+          <div
+            className="focus-track"
+            role="progressbar"
+            aria-label="Session progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(progress * 100)}
+          >
+            <div
+              className="focus-bar"
+              style={{ "--focus-p": progress.toFixed(4) } as CSSProperties}
+            />
+          </div>
+
+          {next ? <p className="t-label focus-next">{next}</p> : null}
+        </div>
+      ) : (
+        <div className="focus-idle">
+          <div className="focus-presets">
+            {PRESETS.map((preset) => (
+              <Button
+                key={preset}
+                size="small"
+                variant={minutes === preset ? "secondary" : "ghost"}
+                className="focus-preset"
+                data-active={minutes === preset ? "true" : undefined}
+                onClick={() => pick(preset)}
+              >
+                {preset}
+              </Button>
+            ))}
+            <TextField
+              className="focus-custom"
+              width={74}
+              aria-label="Custom session length in minutes"
+              placeholder="min"
+              inputMode="numeric"
+              value={custom}
+              onChange={(event) => setCustom(event.target.value.replace(/[^\d]/g, ""))}
+              onFocus={() => setTyping(true)}
+              onBlur={() => setTyping(false)}
+              onSubmitValue={startCustom}
+            />
+            <Button
+              variant="primary"
+              size="small"
+              className="focus-start"
+              onClick={() => startFocus(minutes)}
+            >
+              Start {minutes} min
+            </Button>
+          </div>
+
+          <p className="t-label focus-next">
+            {focus.completedToday} session{focus.completedToday === 1 ? "" : "s"} done today
           </p>
         </div>
-
-        <span className="focus-big-time t-display tnum">
-          {formatDuration(focus.remainingMs)}
-        </span>
-
-        <IconButton
-          tone="quiet"
-          label={focus.running ? "Pause focus timer" : "Resume focus timer"}
-          onClick={toggleFocus}
-        >
-          <span
-            className="play-glyphs"
-            data-playing={focus.running ? "true" : "false"}
-            aria-hidden="true"
-          >
-            <PlayIcon className="play-glyph play-glyph-play" />
-            <PauseIcon className="play-glyph play-glyph-pause" />
-          </span>
-        </IconButton>
-
-        <IconButton tone="accent" label="Finish this session" onClick={endFocus}>
-          <CheckIcon />
-        </IconButton>
-      </div>
-
-      <div
-        className="focus-track"
-        role="progressbar"
-        aria-label="Session progress"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(progress * 100)}
-      >
-        <div
-          className="focus-bar"
-          style={{ "--focus-p": progress.toFixed(4) } as CSSProperties}
-        />
-      </div>
-
-      <p className="t-label focus-next">{next}</p>
+      )}
     </div>
   );
 }

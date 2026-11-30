@@ -1,4 +1,11 @@
-import type { AppSnapshot, BluetoothState, PowerState, SystemState, UsageSettings, UsageState } from "./types";
+import type {
+  AppSnapshot,
+  BluetoothState,
+  PowerState,
+  SystemState,
+  UsageSettings,
+  UsageState,
+} from "./types";
 
 const BASE = Date.now();
 
@@ -109,7 +116,23 @@ export function mockBluetoothState(): BluetoothState {
   };
 }
 
+/** `?water=nogoal` rehearses the first-use goal prompt in a browser tab. */
+const goalFromQuery = () => {
+  try {
+    return new URLSearchParams(window.location.search).get("water") === "nogoal";
+  } catch {
+    return false;
+  }
+};
+
+/** Preview snapshot. Mirrors `build_snapshot` on the Rust side; the mutable
+ *  blocks carry realistic content so every page can be designed live. */
 export function createMockSnapshot(): AppSnapshot {
+  // The timer counts from timestamps, exactly like the Rust thread: a running
+  // session names the wall-clock moment it ends.
+  const running = true;
+  const endAtMs = BASE + 18 * 60_000 + 42_000;
+
   return {
     version: 1,
     notch: {
@@ -137,6 +160,8 @@ export function createMockSnapshot(): AppSnapshot {
       hideOnFullscreen: true,
       expandDelayMs: 140,
       collapseDelayMs: 320,
+      autoHideDelayMs: 800,
+      focusSound: true,
     },
     media: {
       sessionId: "mock:lumen-fields",
@@ -164,25 +189,37 @@ export function createMockSnapshot(): AppSnapshot {
       ],
     },
     focus: {
-      running: true,
+      running,
       kind: "focus",
       round: 2,
       roundsTotal: 4,
-      remainingMs: 18 * 60_000 + 42_000,
+      endAtMs: running ? endAtMs : 0,
+      pausedMs: running ? 0 : 6 * 60_000,
       totalMs: 25 * 60_000,
+      minutes: 25,
+      completedToday: 1,
     },
-    water: {
-      goalMl: 1500,
-      bottleMl: 400,
-      todayMl: 900,
-      activeFrom: "08:00",
-      activeTo: "22:00",
-      entries: [
-        { atMs: BASE - 5 * 3_600_000, ml: 400 },
-        { atMs: BASE - 2 * 3_600_000, ml: 300 },
-        { atMs: BASE - 40 * 60_000, ml: 200 },
-      ],
-    },
+    water: goalFromQuery()
+      ? {
+          goalMl: null,
+          bottleMl: 250,
+          todayMl: 0,
+          activeFrom: "08:00",
+          activeTo: "22:00",
+          entries: [],
+        }
+      : {
+          goalMl: 2000,
+          bottleMl: 250,
+          todayMl: 900,
+          activeFrom: "08:00",
+          activeTo: "22:00",
+          entries: [
+            { atMs: BASE - 5 * 3_600_000, ml: 400 },
+            { atMs: BASE - 2 * 3_600_000, ml: 300 },
+            { atMs: BASE - 40 * 60_000, ml: 200 },
+          ],
+        },
     shelf: [
       {
         id: "shelf-brief",
@@ -191,6 +228,9 @@ export function createMockSnapshot(): AppSnapshot {
         isDir: false,
         sizeBytes: 2_400_000,
         addedAt: BASE - 80 * 60_000,
+        exists: true,
+        kind: "file",
+        note: null,
       },
       {
         id: "shelf-coast",
@@ -199,6 +239,9 @@ export function createMockSnapshot(): AppSnapshot {
         isDir: false,
         sizeBytes: 5_100_000,
         addedAt: BASE - 26 * 60_000,
+        exists: true,
+        kind: "file",
+        note: null,
       },
       {
         id: "shelf-studio",
@@ -207,6 +250,20 @@ export function createMockSnapshot(): AppSnapshot {
         isDir: true,
         sizeBytes: null,
         addedAt: BASE - 8 * 60_000,
+        exists: true,
+        kind: "dir",
+        note: null,
+      },
+      {
+        id: "shelf-gone",
+        path: "C:\\Users\\you\\Downloads\\notes-old.txt",
+        name: "notes-old.txt",
+        isDir: false,
+        sizeBytes: 1_200,
+        addedAt: BASE - 50 * 60_000,
+        exists: false,
+        kind: "file",
+        note: null,
       },
     ],
     todo: [
@@ -235,5 +292,6 @@ export function createMockSnapshot(): AppSnapshot {
         dueAt: null,
       },
     ],
+    volume: { volume: 42, muted: false },
   };
 }

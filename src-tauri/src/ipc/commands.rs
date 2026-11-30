@@ -1,11 +1,21 @@
-use tauri::{AppHandle, State};
+use std::path::Path;
+
+use tauri::{AppHandle, Emitter, State};
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::{SW_SHOW, SW_SHOWNORMAL};
 
 use crate::app::hover::NotchPhase;
 use crate::app::notch::NotchRuntime;
+use crate::audio::{VolumeCommand, VolumeRuntime};
+use crate::focus::{FocusCommand, FocusRuntime, MAX_MINUTES, MIN_MINUTES};
 use crate::media::{MediaCommand, MediaRuntime};
+use crate::state::{PersistedState, StateRuntime};
 use crate::usage::{store, UsageRuntime};
 
-use super::types::{default_snapshot, AppSnapshot, NotchState, UsageSettings};
+use super::types::{
+    build_snapshot, AppSnapshot, NotchState, ShelfItem, ShelfKind, TodoItem, UsageSettings,
+    VolumeState,
+};
 
 #[tauri::command]
 pub fn notch_state(runtime: State<'_, NotchRuntime>) -> NotchState {
@@ -32,11 +42,32 @@ pub fn notch_prefs_set(
     runtime.set_prefs(hide_on_fullscreen, auto_hide_delay_ms);
 }
 
-/// The frontend's first read. Everything the app does not persist yet comes
-/// back as a sensible empty state rather than demo data.
+/// Typing mode for notch inputs: hold the expanded phase against the mouse
+/// leaving, and give the window keyboard focus so the input can be typed in.
+/// `false` on blur releases both.
 #[tauri::command]
-pub fn app_snapshot(runtime: State<'_, NotchRuntime>) -> AppSnapshot {
-    default_snapshot(runtime.phase())
+pub fn notch_typing(
+    runtime: State<'_, NotchRuntime>,
+    window: tauri::WebviewWindow,
+    active: bool,
+) {
+    runtime.set_typing(&window, active);
+}
+
+/// The frontend's first read: persisted state fills the mutable blocks, the
+/// focus thread answers with the live timer, audio with the current level.
+#[tauri::command]
+pub fn app_snapshot(
+    app: AppHandle,
+    runtime: State<'_, NotchRuntime>,
+    state: State<'_, StateRuntime>,
+    focus: State<'_, FocusRuntime>,
+    volume: State<'_, VolumeRuntime>,
+) -> AppSnapshot {
+    let (persisted, _rolled) = state.snapshot(&app);
+    let live_focus = focus.live(&app);
+    let level = volume.last.lock().expect("volume cache mutex").clone();
+    build_snapshot(runtime.phase(), &persisted, live_focus, level)
 }
 
 /// Frontend → YouTube: play/pause/next/previous via SMTC, seek via guarded
@@ -58,6 +89,345 @@ pub fn media_control(
     };
     runtime.send(command)
 }
+
+/* ── master volume ── */
+
+/// Read the master output level straight from the audio thread's cache.
+#[tauri::command]
+pub fn volume_get(runtime: State<'_, VolumeRuntime>) -> VolumeState {
+    runtime.last.lock().expect("volume cache mutex").clone()
+}
+
+/// 0–100 → the endpoint's 0.0–1.0 scalar.
+#[tauri::command]
+pub fn volume_set(runtime: State<'_, VolumeRuntime>, percent: u32) -> Result<(), String> {
+    runtime.send(VolumeCommand::Set(f64::from(percent.min(100)) / 100.0))
+}
+
+/// Mute remembers nothing here — the frontend keeps the pre-mute level and
+/// restores it on unmute; this just flips the endpoint flag.
+#[tauri::command]
+pub fn volume_toggle_mute(runtime: State<'_, VolumeRuntime>) -> Result<(), String> {
+    runtime.send(VolumeCommand::ToggleMute)
+}
+
+#[tauri::command]
+pub fn volume_set_mute(runtime: State<'_, VolumeRuntime>, muted: bool) -> Result<(), String> {
+    runtime.send(VolumeCommand::SetMute(muted))
+}
+
+/* ── deep work ── */
+
+#[tauri::command]
+pub fn focus_start(runtime: State<'_, FocusRuntime>, minutes: u32) -> Result<(), String> {
+    let minutes = minutes.clamp(MIN_MINUTES, MAX_MINUTES);
+    runtime.send(FocusCommand::Start(minutes))
+}
+
+#[tauri::command]
+pub fn focus_pause(runtime: State<'_, FocusRuntime>) -> Result<(), String> {
+    runtime.send(FocusCommand::Pause)
+}
+
+#[tauri::command]
+pub fn focus_resume(runtime: State<'_, FocusRuntime>) -> Result<(), String> {
+    runtime.send(FocusCommand::Resume)
+}
+
+#[tauri::command]
+pub fn focus_stop(runtime: State<'_, FocusRuntime>) -> Result<(), String> {
+    runtime.send(FocusCommand::Stop)
+}
+
+/// Remember the chosen session length; presets the input next time.
+#[tauri::command]
+pub fn focus_set_minutes(
+    runtime: State<'_, FocusRuntime>,
+    minutes: u32,
+) -> Result<(), String> {
+    let minutes = minutes.clamp(MIN_MINUTES, MAX_MINUTES);
+    runtime.send(FocusCommand::SetMinutes(minutes))?;
+    Ok(())
+}
+
+/* ── to-do ── */
+
+fn todo_id() -> String {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or_default();
+    format!("t{unique}")
+}
+
+fn emit_todo(app: &AppHandle, state: &PersistedState) {
+    let _ = app.emit("todo:update", state.todo.clone());
+}
+
+#[tauri::command]
+pub fn todo_add(app: AppHandle, state: State<'_, StateRuntime>, title: String) {
+    let title = title.trim().to_string();
+    if title.is_empty() {
+        return;
+    }
+    state.mutate(&app, |persisted| {
+        persisted.todo.push(TodoItem {
+            id: todo_id(),
+            title,
+            done: false,
+            due_at: None,
+        });
+        emit_todo(&app, persisted);
+    });
+}
+
+#[tauri::command]
+pub fn todo_toggle(app: AppHandle, state: State<'_, StateRuntime>, id: String) {
+    state.mutate(&app, |persisted| {
+        for item in &mut persisted.todo {
+            if item.id == id {
+                item.done = !item.done;
+                break;
+            }
+        }
+        emit_todo(&app, persisted);
+    });
+}
+
+#[tauri::command]
+pub fn todo_delete(app: AppHandle, state: State<'_, StateRuntime>, id: String) {
+    state.mutate(&app, |persisted| {
+        persisted.todo.retain(|item| item.id != id);
+        emit_todo(&app, persisted);
+    });
+}
+
+#[tauri::command]
+pub fn todo_rename(
+    app: AppHandle,
+    state: State<'_, StateRuntime>,
+    id: String,
+    title: String,
+) {
+    let title = title.trim().to_string();
+    if title.is_empty() {
+        return;
+    }
+    state.mutate(&app, |persisted| {
+        for item in &mut persisted.todo {
+            if item.id == id {
+                item.title = title;
+                break;
+            }
+        }
+        emit_todo(&app, persisted);
+    });
+}
+
+/* ── water ── */
+
+fn emit_water(app: &AppHandle, state: &PersistedState) {
+    let _ = app.emit(
+        "water:update",
+        crate::state::water::water_state(&state.water),
+    );
+}
+
+/// The user's own daily goal, in millilitres. 500–10 000 keeps decimals like
+/// 2.5 L honest without letting a typo through.
+#[tauri::command]
+pub fn water_set_goal(
+    app: AppHandle,
+    state: State<'_, StateRuntime>,
+    goal_ml: u32,
+) {
+    let goal_ml = goal_ml.clamp(500, 10_000);
+    state.mutate(&app, |persisted| {
+        persisted.water.goal_ml = Some(goal_ml);
+        emit_water(&app, persisted);
+    });
+}
+
+#[tauri::command]
+pub fn water_set_bottle(app: AppHandle, state: State<'_, StateRuntime>, bottle_ml: u32) {
+    let bottle_ml = bottle_ml.clamp(50, 2_000);
+    state.mutate(&app, |persisted| {
+        persisted.water.bottle_ml = bottle_ml;
+        emit_water(&app, persisted);
+    });
+}
+
+#[tauri::command]
+pub fn water_add(app: AppHandle, state: State<'_, StateRuntime>, ml: u32) {
+    let ml = ml.clamp(1, 5_000);
+    state.mutate(&app, |persisted| {
+        let goal = persisted.water.goal_ml.unwrap_or(0);
+        let room = if goal > 0 {
+            // Allow overshooting a little past the goal, never infinitely.
+            (goal + 1_000).saturating_sub(persisted.water.today_ml)
+        } else {
+            ml
+        };
+        let added = ml.min(room);
+        if added == 0 {
+            return;
+        }
+        persisted.water.today_ml += added;
+        persisted
+            .water
+            .entries
+            .push(crate::ipc::types::WaterEntry {
+                at_ms: crate::focus::now_ms(),
+                ml: added,
+            });
+        emit_water(&app, persisted);
+    });
+}
+
+/// Undo the last pour: pop the most recent entry and subtract its amount.
+#[tauri::command]
+pub fn water_undo(app: AppHandle, state: State<'_, StateRuntime>) {
+    state.mutate(&app, |persisted| {
+        if let Some(last) = persisted.water.entries.pop() {
+            persisted.water.today_ml = persisted.water.today_ml.saturating_sub(last.ml);
+        }
+        emit_water(&app, persisted);
+    });
+}
+
+/* ── shelf ── */
+
+const SHELF_MAX: usize = 20;
+
+/// Monotonic shelf ids: two drops can land in the same millisecond.
+static SHELF_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn shelf_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.to_string_lossy().into_owned())
+}
+
+fn emit_shelf(app: &AppHandle, state: &PersistedState) {
+    let _ = app.emit("shelf:update", state.shelf.clone());
+}
+
+/// Files the OS dropped on the notch. Paths are stat'ed now so the tile
+/// knows its size; missing files are refused, not remembered as broken.
+#[tauri::command]
+pub fn shelf_add(app: AppHandle, state: State<'_, StateRuntime>, paths: Vec<String>) {
+    state.mutate(&app, |persisted| {
+        for path in paths {
+            let path = Path::new(&path);
+            let Ok(metadata) = path.metadata() else {
+                continue;
+            };
+            let full = path.to_string_lossy().into_owned();
+            // A re-dropped file moves to the end instead of duplicating.
+            persisted.shelf.retain(|item| item.path != full);
+            persisted.shelf.push(ShelfItem {
+                id: format!(
+                    "s{}",
+                    SHELF_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                ),
+                path: full,
+                name: shelf_name(path),
+                is_dir: metadata.is_dir(),
+                size_bytes: (!metadata.is_dir()).then_some(metadata.len()),
+                added_at: crate::focus::now_ms(),
+                exists: true,
+                kind: if metadata.is_dir() {
+                    ShelfKind::Dir
+                } else {
+                    ShelfKind::File
+                },
+                note: None,
+            });
+        }
+        if persisted.shelf.len() > SHELF_MAX {
+            persisted.shelf.drain(0..persisted.shelf.len() - SHELF_MAX);
+        }
+        emit_shelf(&app, persisted);
+    });
+}
+
+/// Files already on the shelf are re-checked at read time; a file that moved
+/// or vanished stays until removed, flagged so the UI can show it dimmed.
+#[tauri::command]
+pub fn shelf_refresh(app: AppHandle, state: State<'_, StateRuntime>) {
+    state.mutate(&app, |persisted| {
+        for item in &mut persisted.shelf {
+            item.exists = Path::new(&item.path).exists();
+            // A shelf written before kinds existed defaulted to File: repair
+            // folders on the way through. Link/text kinds are left alone.
+            if item.is_dir && item.kind != ShelfKind::Dir {
+                item.kind = ShelfKind::Dir;
+            } else if !item.is_dir && item.kind == ShelfKind::Dir {
+                item.kind = ShelfKind::File;
+            }
+        }
+        emit_shelf(&app, persisted);
+    });
+}
+
+#[tauri::command]
+pub fn shelf_remove(app: AppHandle, state: State<'_, StateRuntime>, id: String) {
+    state.mutate(&app, |persisted| {
+        persisted.shelf.retain(|item| item.id != id);
+        emit_shelf(&app, persisted);
+    });
+}
+
+#[tauri::command]
+pub fn shelf_clear(app: AppHandle, state: State<'_, StateRuntime>) {
+    state.mutate(&app, |persisted| {
+        persisted.shelf.clear();
+        emit_shelf(&app, persisted);
+    });
+}
+
+/// Click a tile: open with the default app; right-click reveals it in
+/// Explorer instead.
+#[tauri::command]
+pub fn shelf_open(path: String, reveal: bool) -> Result<(), String> {
+    let wide: Vec<u16> = path
+        .replace('/', "\\")
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        if reveal {
+            let select: Vec<u16> = format!("/select,\"{}\"", path.replace('/', "\\"))
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
+            let explorer: Vec<u16> = "explorer.exe"
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
+            ShellExecuteW(
+                None,
+                windows::core::PCWSTR::from_raw(explorer.as_ptr()),
+                windows::core::PCWSTR::from_raw(explorer.as_ptr()),
+                windows::core::PCWSTR::from_raw(select.as_ptr()),
+                None,
+                SW_SHOWNORMAL,
+            );
+        } else {
+            ShellExecuteW(
+                None,
+                windows::core::PCWSTR::null(),
+                windows::core::PCWSTR::from_raw(wide.as_ptr()),
+                None,
+                None,
+                SW_SHOW,
+            );
+        }
+    }
+    Ok(())
+}
+
+/* ── usage ── */
 
 #[tauri::command]
 pub fn usage_settings_get(runtime: State<'_, UsageRuntime>) -> UsageSettings {

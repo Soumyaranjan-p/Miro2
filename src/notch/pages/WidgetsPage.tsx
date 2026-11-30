@@ -1,5 +1,5 @@
-import { formatDuration } from "../../app/format";
-import { useModel } from "../../app/model";
+import { focusRemaining, useModel } from "../../app/model";
+import { formatDuration, formatLiters } from "../../app/format";
 import { TodoIcon, WaterIcon } from "../../ui/icons";
 
 const KIND_LABEL: Record<string, string> = {
@@ -17,12 +17,15 @@ const KIND_LABEL: Record<string, string> = {
  * page; a widget summarizes, the page does the work.
  */
 export function WidgetsPage() {
-  const { snapshot, setPage } = useModel();
+  const { snapshot, setPage, now } = useModel();
   const focus = snapshot.focus;
   const water = snapshot.water;
   const open = snapshot.todo.filter((item) => !item.done);
   const nextTask = open[0];
-  const inSession = focus.running || focus.remainingMs > 0 || focus.round > 1;
+
+  const active = focus.running || focus.pausedMs > 0;
+  const inSession = active || focus.round > 1;
+  void now; // the model's countdown beat re-renders this while a session runs
 
   return (
     <div className="page widgets-page">
@@ -33,7 +36,9 @@ export function WidgetsPage() {
         aria-label="Open Focus"
       >
         <span className="t-display widget-time tnum">
-          {inSession ? formatDuration(focus.remainingMs) : formatDuration(focus.totalMs)}
+          {active
+            ? formatDuration(focusRemaining(focus))
+            : formatDuration(focus.totalMs > 0 ? focus.totalMs : focus.minutes * 60_000)}
         </span>
         <span className="t-body widget-hero-sub">
           {!inSession
@@ -69,11 +74,15 @@ export function WidgetsPage() {
             <WaterIcon />
           </span>
           <span className="t-title widget-row-value tnum">
-            {(water.todayMl / 1000).toFixed(1)}
-            <span className="widget-row-unit">
-              {" "}
-              of {(water.goalMl / 1000).toFixed(1)} L
-            </span>
+            {formatLiters(water.todayMl)}
+            {water.goalMl !== null ? (
+              <span className="widget-row-unit">
+                {" "}
+                of {formatLiters(water.goalMl)} L
+              </span>
+            ) : (
+              <span className="widget-row-unit"> L · set a goal</span>
+            )}
           </span>
         </button>
 

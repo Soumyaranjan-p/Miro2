@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 
 import { createMockSnapshot, mockUsageSettings } from "./mock";
 import type {
@@ -16,6 +17,7 @@ import type {
   TodoItem,
   UsageSettings,
   UsageState,
+  VolumeState,
   WaterState,
 } from "./types";
 
@@ -141,6 +143,21 @@ export function onBluetoothUpdate(
   );
 }
 
+export function onVolumeUpdate(
+  handler: (state: VolumeState) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return Promise.resolve(() => {});
+  return listen<VolumeState>("volume:update", (event) => handler(event.payload));
+}
+
+/** The focus thread fired a session-complete chime. Payload: the kind that ended. */
+export function onFocusCompleted(
+  handler: (kind: string) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return Promise.resolve(() => {});
+  return listen<string>("focus:completed", (event) => handler(event.payload));
+}
+
 export async function getUsageSettings(): Promise<UsageSettings> {
   if (!isTauri) return mockUsageSettings();
   return invoke<UsageSettings>("usage_settings_get");
@@ -187,4 +204,161 @@ export async function notchPrefsSet(
 ): Promise<void> {
   if (!isTauri) return;
   await invoke("notch_prefs_set", { hideOnFullscreen, autoHideDelayMs });
+}
+
+/**
+ * Typing mode: while a notch input is active the Rust machine holds the
+ * expanded phase against the mouse leaving and lets the window take the
+ * keyboard; on blur it releases both. `notch_typing` on the Rust side.
+ */
+export async function notchTyping(active: boolean): Promise<void> {
+  if (!isTauri) return;
+  try {
+    await invoke("notch_typing", { active });
+  } catch (error) {
+    if (import.meta.env.DEV) {
+      console.warn("[miro] notch_typing failed", error);
+    }
+  }
+}
+
+/* ── master volume ── */
+
+export async function setVolume(percent: number): Promise<void> {
+  if (!isTauri) return;
+  await invoke("volume_set", { percent: Math.round(percent) });
+}
+
+export async function toggleMute(): Promise<void> {
+  if (!isTauri) return;
+  await invoke("volume_toggle_mute");
+}
+
+export async function setMuted(muted: boolean): Promise<void> {
+  if (!isTauri) return;
+  await invoke("volume_set_mute", { muted });
+}
+
+export async function getVolume(): Promise<VolumeState> {
+  if (!isTauri) return { volume: 42, muted: false };
+  return invoke<VolumeState>("volume_get");
+}
+
+/* ── deep work ── */
+
+export async function focusStart(minutes: number): Promise<void> {
+  if (!isTauri) return;
+  await invoke("focus_start", { minutes });
+}
+
+export async function focusPause(): Promise<void> {
+  if (!isTauri) return;
+  await invoke("focus_pause");
+}
+
+export async function focusResume(): Promise<void> {
+  if (!isTauri) return;
+  await invoke("focus_resume");
+}
+
+export async function focusStop(): Promise<void> {
+  if (!isTauri) return;
+  await invoke("focus_stop");
+}
+
+/** Remember the chosen length without starting a session. */
+export async function focusSetMinutes(minutes: number): Promise<void> {
+  if (!isTauri) return;
+  await invoke("focus_set_minutes", { minutes });
+}
+
+/* ── to-do ── */
+
+export async function todoAdd(title: string): Promise<void> {
+  if (!isTauri) return;
+  await invoke("todo_add", { title });
+}
+
+export async function todoToggle(id: string): Promise<void> {
+  if (!isTauri) return;
+  await invoke("todo_toggle", { id });
+}
+
+export async function todoDelete(id: string): Promise<void> {
+  if (!isTauri) return;
+  await invoke("todo_delete", { id });
+}
+
+export async function todoRename(id: string, title: string): Promise<void> {
+  if (!isTauri) return;
+  await invoke("todo_rename", { id, title });
+}
+
+/* ── water ── */
+
+/** Goal in millilitres; Rust clamps to 500–10 000. */
+export async function waterSetGoal(goalMl: number): Promise<void> {
+  if (!isTauri) return;
+  await invoke("water_set_goal", { goalMl: Math.round(goalMl) });
+}
+
+export async function waterAdd(ml: number): Promise<void> {
+  if (!isTauri) return;
+  await invoke("water_add", { ml: Math.round(ml) });
+}
+
+export async function waterUndo(): Promise<void> {
+  if (!isTauri) return;
+  await invoke("water_undo");
+}
+
+/* ── shelf ── */
+
+export async function shelfAdd(paths: string[]): Promise<void> {
+  if (!isTauri) return;
+  await invoke("shelf_add", { paths });
+}
+
+export async function shelfRemove(id: string): Promise<void> {
+  if (!isTauri) return;
+  await invoke("shelf_remove", { id });
+}
+
+export async function shelfClear(): Promise<void> {
+  if (!isTauri) return;
+  await invoke("shelf_clear");
+}
+
+export async function shelfRefresh(): Promise<void> {
+  if (!isTauri) return;
+  await invoke("shelf_refresh");
+}
+
+export async function shelfOpen(path: string, reveal = false): Promise<void> {
+  if (!isTauri) return;
+  try {
+    await invoke("shelf_open", { path, reveal });
+  } catch (error) {
+    if (import.meta.env.DEV) console.warn("[miro] shelf_open failed", error);
+  }
+}
+
+/**
+ * The OS drag-and-drop stream: `enter` (a drag is over the notch — the
+ * machine switches to the shelf page), `drop` (paths land), `leave`.
+ * Returns an unlisten function; a no-op outside Tauri.
+ */
+export async function onDragDrop(
+  handlers: {
+    onEnter: () => void;
+    onDrop: (paths: string[]) => void;
+    onLeave: () => void;
+  },
+): Promise<UnlistenFn> {
+  if (!isTauri) return () => {};
+  return getCurrentWebview().onDragDropEvent((event) => {
+    if (event.payload.type === "enter") handlers.onEnter();
+    else if (event.payload.type === "drop") handlers.onDrop(event.payload.paths);
+    else if (event.payload.type === "leave") handlers.onLeave();
+  });
 }

@@ -12,14 +12,23 @@ import {
   Headphones,
   LayoutGrid,
   ListTodo,
+  Link2,
   MemoryStick,
   Music2,
   Pause,
+  Pencil,
   Play,
+  Plus,
   Settings2,
   SkipBack,
   SkipForward,
   Timer,
+  Type,
+  Undo2,
+  Volume1,
+  Volume2,
+  VolumeX,
+  X,
   type LucideIcon,
   type LucideProps,
 } from "lucide-react";
@@ -52,6 +61,17 @@ export const NextIcon = miroIcon(SkipForward);
 export const CheckIcon = miroIcon(Check);
 export const FileIcon = miroIcon(FileText);
 export const FolderIcon = miroIcon(Folder);
+export const LinkIcon = miroIcon(Link2);
+export const TextIcon = miroIcon(Type);
+
+/* Volume: the icon reads the level itself — muted, low, high. */
+export const VolumeMutedIcon = miroIcon(VolumeX);
+export const VolumeLowIcon = miroIcon(Volume1);
+export const VolumeHighIcon = miroIcon(Volume2);
+export const PlusIcon = miroIcon(Plus);
+export const CloseIcon = miroIcon(X);
+export const UndoIcon = miroIcon(Undo2);
+export const PencilIcon = miroIcon(Pencil);
 
 /* Transient state icons — charger, headphones. Same set, same stroke. */
 export const ChargingIcon = miroIcon(BatteryCharging);

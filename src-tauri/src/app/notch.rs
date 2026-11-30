@@ -53,6 +53,10 @@ pub struct NotchRuntime {
     /// One-shot phase requests from the frontend (click-to-expand); the
     /// notch thread consumes them so the machine and the window agree.
     request: Mutex<Option<NotchPhase>>,
+    /// Set while the user is typing in a notch input: the machine holds the
+    /// expanded phase and the window takes keyboard focus, however the mouse
+    /// drifts. Released when the input blurs.
+    hold: Mutex<bool>,
 }
 
 impl NotchRuntime {
@@ -78,6 +82,21 @@ impl NotchRuntime {
             prefs.hide_on_fullscreen = hide_on_fullscreen;
             prefs.auto_hide_delay_ms = auto_hide_delay_ms;
         }
+    }
+
+    /// Typing mode: hold the expanded phase and make the window focusable so
+    /// the input can take the keyboard. Releasing drops both again.
+    pub fn set_typing(&self, window: &WebviewWindow, active: bool) {
+        if let Ok(mut hold) = self.hold.lock() {
+            *hold = active;
+        }
+        if window.set_focusable(active).is_ok() && active {
+            let _ = window.set_focus();
+        }
+    }
+
+    fn is_held(&self) -> bool {
+        self.hold.lock().map(|hold| *hold).unwrap_or(false)
     }
 
     /// Ctrl+Alt+N: fully hide or bring back the notch.
@@ -208,7 +227,9 @@ fn run(app: AppHandle) {
         }
 
         if !off_screen {
-            let inside = cursor_inside(&window);
+            // A held notch (user is typing) reads as hovered no matter where
+            // the mouse went, so the machine never walks it down mid-input.
+            let inside = cursor_inside(&window) || runtime.is_held();
             let phase = tracker.step(inside, now_ms);
 
             if phase != runtime.phase() {

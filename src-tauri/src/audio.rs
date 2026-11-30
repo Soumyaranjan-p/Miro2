@@ -1,0 +1,144 @@
+//! Master output volume.
+//!
+//! The notch's music page drives the machine's master endpoint — the same
+//! one the Windows volume flyout and the keyboard keys move — through Core
+//! Audio (`IAudioEndpointVolume`). One thread owns the COM endpoint: it
+//! applies commands, re-reads the level every 500 ms and publishes
+//! `volume:update` on change, so an outside change (keyboard keys, the
+//! flyout) is reflected in the notch within a beat.
+//!
+//! The last read level is cached on the runtime so `app_snapshot` can answer
+//! without touching COM from the command thread.
+
+use std::sync::mpsc::{Receiver, Sender};
+use std::sync::Mutex;
+use std::thread;
+use std::time::Duration;
+
+use tauri::{AppHandle, Emitter, Manager};
+use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+use windows::Win32::Media::Audio::{
+    eMultimedia, eRender, IMMDeviceEnumerator, MMDeviceEnumerator,
+};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED,
+};
+
+use crate::ipc::types::VolumeState;
+
+const POLL_MS: u64 = 500;
+
+/// Commands from the frontend, applied on the audio thread (COM objects are
+/// apartment-bound; the poll loop already lives there).
+#[derive(Clone, Debug)]
+pub enum VolumeCommand {
+    /// 0.0–1.0 master level.
+    Set(f64),
+    ToggleMute,
+    /// Explicit mute target (restore-on-unmute lives in the frontend).
+    SetMute(bool),
+}
+
+pub struct VolumeRuntime {
+    tx: Mutex<Sender<VolumeCommand>>,
+    /// Last observed level, so snapshot reads stay off COM.
+    pub last: Mutex<VolumeState>,
+}
+
+impl VolumeRuntime {
+    pub fn new(tx: Sender<VolumeCommand>) -> Self {
+        Self {
+            tx: Mutex::new(tx),
+            last: Mutex::new(VolumeState { volume: 0, muted: false }),
+        }
+    }
+
+    pub fn send(&self, command: VolumeCommand) -> Result<(), String> {
+        self.tx
+            .lock()
+            .expect("volume command mutex")
+            .send(command)
+            .map_err(|error| error.to_string())
+    }
+}
+
+pub fn spawn(app: AppHandle, rx: Receiver<VolumeCommand>) {
+    thread::Builder::new()
+        .name(String::from("miro-volume"))
+        .spawn(move || run(app, rx))
+        .expect("failed to start the volume thread");
+}
+
+fn open_endpoint() -> Option<IAudioEndpointVolume> {
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let device = enumerator
+            .GetDefaultAudioEndpoint(eRender, eMultimedia)
+            .ok()?;
+        device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok()
+    }
+}
+
+fn read_level(endpoint: &IAudioEndpointVolume) -> Option<VolumeState> {
+    unsafe {
+        let scalar = endpoint.GetMasterVolumeLevelScalar().ok()?;
+        let muted = endpoint.GetMute().is_ok_and(|mute| mute.as_bool());
+        Some(VolumeState {
+            volume: (scalar * 100.0).round().clamp(0.0, 100.0) as u32,
+            muted,
+        })
+    }
+}
+
+fn run(app: AppHandle, rx: Receiver<VolumeCommand>) {
+    unsafe {
+        // Apartment for this thread; the endpoint lives and dies here.
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    }
+
+    loop {
+        let Some(endpoint) = open_endpoint() else {
+            // No audio device (yet? RDP session without audio?) — retry.
+            thread::sleep(Duration::from_millis(POLL_MS * 4));
+            continue;
+        };
+
+        loop {
+            while let Ok(command) = rx.try_recv() {
+                match command {
+                    VolumeCommand::Set(value) => unsafe {
+                        let _ = endpoint.SetMasterVolumeLevelScalar(
+                            value.clamp(0.0, 1.0) as f32,
+                            std::ptr::null(),
+                        );
+                    },
+                    VolumeCommand::ToggleMute | VolumeCommand::SetMute(_) => unsafe {
+                        let target = match command {
+                            VolumeCommand::SetMute(mute) => mute,
+                            _ => !endpoint.GetMute().is_ok_and(|mute| mute.as_bool()),
+                        };
+                        let _ = endpoint.SetMute(target, std::ptr::null());
+                    },
+                }
+            }
+
+            if let Some(level) = read_level(&endpoint) {
+                let changed = {
+                    let runtime = app.state::<VolumeRuntime>();
+                    let mut last = runtime.last.lock().expect("volume cache mutex");
+                    let changed = *last != level;
+                    if changed {
+                        *last = level.clone();
+                    }
+                    changed
+                };
+                if changed {
+                    let _ = app.emit("volume:update", level);
+                }
+            }
+
+            thread::sleep(Duration::from_millis(POLL_MS));
+        }
+    }
+}

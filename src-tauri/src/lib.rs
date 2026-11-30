@@ -1,11 +1,16 @@
+use std::sync::mpsc;
+
 use tauri::Manager;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 mod app;
+mod audio;
 mod bluetooth;
+mod focus;
 mod ipc;
 mod media;
 mod power;
+mod state;
 mod system;
 mod usage;
 
@@ -20,13 +25,53 @@ pub fn run() {
             ipc::commands::notch_state,
             ipc::commands::notch_expand,
             ipc::commands::notch_prefs_set,
+            ipc::commands::notch_typing,
             ipc::commands::app_snapshot,
             ipc::commands::media_control,
+            ipc::commands::volume_get,
+            ipc::commands::volume_set,
+            ipc::commands::volume_toggle_mute,
+            ipc::commands::volume_set_mute,
+            ipc::commands::focus_start,
+            ipc::commands::focus_pause,
+            ipc::commands::focus_resume,
+            ipc::commands::focus_stop,
+            ipc::commands::focus_set_minutes,
+            ipc::commands::todo_add,
+            ipc::commands::todo_toggle,
+            ipc::commands::todo_delete,
+            ipc::commands::todo_rename,
+            ipc::commands::water_set_goal,
+            ipc::commands::water_set_bottle,
+            ipc::commands::water_add,
+            ipc::commands::water_undo,
+            ipc::commands::shelf_add,
+            ipc::commands::shelf_refresh,
+            ipc::commands::shelf_remove,
+            ipc::commands::shelf_clear,
+            ipc::commands::shelf_open,
             ipc::commands::usage_settings_get,
             ipc::commands::usage_settings_set
         ])
         .setup(|app| {
-            let (tx, rx) = std::sync::mpsc::channel::<media::MediaCommand>();
+            // Persisted state first: the focus thread presets its timer from
+            // the saved session length. `load` applies the day rollover.
+            let persisted = state::load(app.handle());
+            let start_minutes = persisted.focus.minutes;
+            app.manage(state::StateRuntime {
+                inner: std::sync::Mutex::new(persisted),
+            });
+
+            let (focus_tx, focus_rx) = mpsc::channel::<focus::FocusCommand>();
+            let start_minutes = start_minutes.clamp(focus::MIN_MINUTES, focus::MAX_MINUTES);
+            app.manage(focus::FocusRuntime::new(focus_tx, start_minutes));
+            focus::spawn(app.handle().clone(), focus_rx);
+
+            let (volume_tx, volume_rx) = mpsc::channel::<audio::VolumeCommand>();
+            app.manage(audio::VolumeRuntime::new(volume_tx));
+            audio::spawn(app.handle().clone(), volume_rx);
+
+            let (tx, rx) = mpsc::channel::<media::MediaCommand>();
             app.manage(media::MediaRuntime::new(tx));
             app::notch::spawn(app.handle().clone());
             media::spawn(app.handle().clone(), rx);

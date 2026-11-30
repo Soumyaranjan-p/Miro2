@@ -12,9 +12,23 @@ import {
 import type { LucideProps } from "lucide-react";
 
 import { formatDuration } from "../app/format";
-import { useModel } from "../app/model";
+import { focusRemaining, useModel } from "../app/model";
 import { PAGE_LABELS } from "../app/pages";
 import type { MediaState, PageId } from "../ipc/types";
+import {
+  FocusIcon,
+  MusicIcon,
+  SettingsIcon,
+  ShelfIcon,
+  SystemIcon,
+  TodoIcon,
+  UsageIcon,
+  VolumeHighIcon,
+  VolumeLowIcon,
+  VolumeMutedIcon,
+  WaterIcon,
+  WidgetsIcon,
+} from "../ui/icons";
 import { FocusPage } from "./pages/FocusPage";
 import { LyricsPage } from "./pages/LyricsPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -24,17 +38,6 @@ import { TodoPage } from "./pages/TodoPage";
 import { UsagePage } from "./pages/UsagePage";
 import { WaterPage } from "./pages/WaterPage";
 import { WidgetsPage } from "./pages/WidgetsPage";
-import {
-  FocusIcon,
-  MusicIcon,
-  SettingsIcon,
-  ShelfIcon,
-  SystemIcon,
-  TodoIcon,
-  UsageIcon,
-  WaterIcon,
-  WidgetsIcon,
-} from "../ui/icons";
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 
@@ -126,7 +129,10 @@ export function Island() {
     <>
       <div className="island-collapsed" aria-hidden="true">
         <BatteryRing />
-        <span className="island-clock-collapsed">{time}</span>
+        <span className="island-collapsed-center">
+          <CollapsedFocusChip />
+          <span className="island-clock-collapsed">{time}</span>
+        </span>
         <Visualizer playing={playing} />
       </div>
 
@@ -187,6 +193,26 @@ function IslandPageSlot({
     <section className="island-page" aria-label={PAGE_LABELS[id]}>
       <IslandPageView id={id} media={media} live={live} />
     </section>
+  );
+}
+
+/* ── collapsed focus chip: a running or paused session stays readable without
+   expanding — one accent dot and the remaining mm:ss beside the clock. The
+   model's countdown beat re-renders it while a session runs. ── */
+
+function CollapsedFocusChip(): ReactNode {
+  const { snapshot, now } = useModel();
+  const focus = snapshot.focus;
+  if (!focus.running && focus.pausedMs <= 0) return null;
+  void now; // the beat: re-rendered every 250 ms while the session runs
+  return (
+    <span
+      className="island-focus-chip t-label tnum"
+      data-running={focus.running ? "true" : undefined}
+    >
+      <i aria-hidden="true" />
+      {formatDuration(focusRemaining(focus))}
+    </span>
   );
 }
 
@@ -384,6 +410,145 @@ function PageStrip({
 }
 
 /* ── page 1: media ── */
+
+/* ── volume: the speaker icon opens a slider; double-click or right-click
+   mutes; the wheel steps ±5 ── */
+
+const VOLUME_HIDE_MS = 1_500;
+const VOLUME_WHEEL_STEP = 5;
+
+function VolumeIcon({ volume, muted }: { volume: number; muted: boolean }) {
+  if (muted || volume === 0) return <VolumeMutedIcon />;
+  return volume <= 33 ? <VolumeLowIcon /> : <VolumeHighIcon />;
+}
+
+function VolumeControl() {
+  const { snapshot, setVolume, toggleMute } = useModel();
+  const volume = snapshot.volume.volume;
+  const muted = snapshot.volume.muted;
+
+  const [open, setOpen] = useState(false);
+  const hideTimer = useRef(0);
+  const railRef = useRef<HTMLDivElement>(null);
+  const dragging = useRef(false);
+  const lastWheel = useRef(0);
+
+  const cancelHide = useCallback(() => {
+    window.clearTimeout(hideTimer.current);
+  }, []);
+
+  const scheduleHide = useCallback(() => {
+    cancelHide();
+    hideTimer.current = window.setTimeout(() => setOpen(false), VOLUME_HIDE_MS);
+  }, [cancelHide]);
+
+  useEffect(() => () => window.clearTimeout(hideTimer.current), []);
+
+  const level = muted ? 0 : volume;
+
+  const percentAt = (clientX: number) => {
+    const rect = railRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0) return 0;
+    return Math.round(Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) * 100);
+  };
+
+  const applyVolume = (clientX: number) => {
+    setVolume(percentAt(clientX));
+  };
+
+  const onWheel = (event: ReactWheelEvent<HTMLElement>) => {
+    const now = performance.now();
+    // One step per notch; trackpads fire many small deltas, so gate on time.
+    if (now - lastWheel.current < 60) return;
+    lastWheel.current = now;
+    const step = event.deltaY < 0 || event.deltaX < 0 ? VOLUME_WHEEL_STEP : -VOLUME_WHEEL_STEP;
+    setVolume((muted ? 0 : volume) + step);
+  };
+
+  const label = muted ? "Unmute" : open ? "Hide volume" : "Show volume";
+
+  return (
+    <div
+      className="vol-wrap"
+      onPointerEnter={cancelHide}
+      onPointerLeave={scheduleHide}
+      onWheel={onWheel}
+    >
+      {open && (
+        <div
+          className="vol-pop"
+          role="slider"
+          aria-label="Volume"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={level}
+          aria-valuetext={`${level}%`}
+          tabIndex={0}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowRight") setVolume(level + 5);
+            else if (event.key === "ArrowLeft") setVolume(level - 5);
+            else if (event.key === "Escape") setOpen(false);
+            else return;
+            event.preventDefault();
+          }}
+        >
+          <div
+            ref={railRef}
+            className="vol-rail"
+            onPointerDown={(event) => {
+              event.preventDefault();
+              dragging.current = true;
+              try {
+                event.currentTarget.setPointerCapture(event.pointerId);
+              } catch {
+                // Track inside the popover; the drag still paints 1:1.
+              }
+              applyVolume(event.clientX);
+            }}
+            onPointerMove={(event) => {
+              if (dragging.current) applyVolume(event.clientX);
+            }}
+            onPointerUp={(event) => {
+              dragging.current = false;
+              if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                event.currentTarget.releasePointerCapture(event.pointerId);
+              }
+            }}
+          >
+            <div className="vol-track">
+              <div
+                className="vol-fill"
+                style={{ "--p": (level / 100).toFixed(4) } as CSSProperties}
+              />
+            </div>
+          </div>
+          <span className="vol-value tnum" aria-hidden="true">
+            {level}%
+          </span>
+        </div>
+      )}
+
+      <button
+        type="button"
+        className="island-control-side"
+        data-active={open || muted ? "true" : undefined}
+        aria-label={label}
+        onClick={() => setOpen((value) => !value)}
+        onDoubleClick={() => {
+          setOpen(false);
+          toggleMute();
+        }}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          setOpen(false);
+          toggleMute();
+        }}
+      >
+        <VolumeIcon volume={volume} muted={muted} />
+      </button>
+    </div>
+  );
+}
 
 function isLive(media: MediaState | null): boolean {
   return media != null && media.durationMs <= 0;
@@ -585,20 +750,7 @@ function MediaPage({
           </button>
         </div>
 
-        <button className="island-control-side" aria-label="Volume">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M11 5 6 9H3v6h3l5 4V5z" />
-            <path d="M15.5 8.5a5 5 0 0 1 0 7" />
-            <path d="M18.5 5.5a9.5 9.5 0 0 1 0 13" />
-          </svg>
-        </button>
+        <VolumeControl />
       </div>
     </div>
   );

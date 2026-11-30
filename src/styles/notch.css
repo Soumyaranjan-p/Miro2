@@ -41,6 +41,85 @@
   --danger: 255 143 133;
 }
 
+/* ── stageshow kit inside the island ──
+   The kit's controls (Button, the Field skin) read their look from --ss-*
+   tokens that live on the kit's demo Stage. Inside the notch there is no
+   Stage, so the island supplies the same tokens in its own palette: the
+   surface is the island's #1c1c1e, the accent is the island green, and the
+   control height drops to the notch's 24px rhythm. */
+.notch-root {
+  --ss-surface: var(--i-surface);
+  --ss-ink-2: rgb(255 255 255 / 0.06);
+  --ss-ink-3: rgb(255 255 255 / 0.1);
+  --ss-ink-4: rgb(255 255 255 / 0.1);
+  --ss-line: rgb(255 255 255 / 0.08);
+  --ss-text: var(--i-dim);
+  --ss-text-strong: var(--i-text);
+  --ss-text-faint: var(--i-dim);
+  --ss-accent: var(--i-accent);
+  --ss-accent-soft: rgb(48 209 88 / 0.16);
+  --ss-success: var(--i-accent);
+  --ss-danger: #ff8f85;
+  --ss-danger-soft: rgb(255 143 133 / 0.16);
+  --ss-radius-sm: 6px;
+  --ss-radius-md: 8px;
+  --ss-radius-pill: 999px;
+  --ss-control: 24px;
+  --ss-font: var(--font-island);
+}
+
+/* The kit's hover/press looks are driven by the demo cursor (data-hover,
+   data-pressed); under a real pointer the same two looks come from :hover
+   and :active, so a kit button behaves like the rest of the island. */
+@media (hover: hover) {
+  .notch-root .ss-button:hover {
+    background: color-mix(in srgb, var(--ss-surface), #fff 7%);
+  }
+
+  .notch-root .ss-button[data-variant="primary"]:hover {
+    background: color-mix(in srgb, var(--ss-accent), #000 10%);
+  }
+
+  .notch-root .ss-button[data-variant="tertiary"]:hover,
+  .notch-root .ss-button[data-variant="ghost"]:hover {
+    background: var(--ss-ink-3);
+  }
+}
+
+.notch-root .ss-button:active {
+  transform: scale(0.97);
+}
+
+/* White on #30d158 is ~1.9:1 — the island's accent keys sit on black ink,
+   and the kit's one filled action reads the same way here. */
+.notch-root .ss-button[data-variant="primary"] {
+  color: rgb(var(--ink));
+  box-shadow: none;
+}
+
+/* The kit Field skin around a real input: the box paints the surface and the
+   inset ring; the input itself is invisible chrome, owning only the caret. */
+.miro-field-box {
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.miro-field-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+.miro-field-input::placeholder {
+  color: var(--ss-text-faint);
+}
+
 /* The island box: two spring values own it — --r rises the notch out of the
    sliver (4px → 38px), --e expands it to the full island (38px → 210px).
    Width, height and the bottom radius derive from both, so every transition
@@ -151,6 +230,36 @@
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
+}
+
+.island-collapsed-center {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* A running or paused session stays glanceable while collapsed: one dot and
+   the remaining mm:ss beside the clock. Paused rests the dot to gray. */
+.island-focus-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px 1px 5px;
+  border-radius: var(--radius-pill);
+  background: rgb(255 255 255 / 0.09);
+  color: var(--i-text);
+}
+
+.island-focus-chip i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--i-accent);
+}
+
+.island-focus-chip:not([data-running]) i {
+  background: var(--i-track);
 }
 
 /* ── battery ring: green arc, white bolt while charging ── */
@@ -558,6 +667,89 @@
 .island-transport[data-playing="true"] .island-glyph-pause {
   opacity: 1;
   transform: scale(1);
+}
+
+/* ── volume popover: the speaker opens a rail in the progress bar's
+   language; the wheel steps it, the icon itself reads the level ── */
+
+.vol-wrap {
+  position: relative;
+  display: flex;
+}
+
+.vol-pop {
+  position: absolute;
+  right: -2px;
+  bottom: calc(100% + 10px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 10px;
+  background: rgb(28 28 30 / 0.94);
+  backdrop-filter: blur(10px);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.1),
+    inset 0 1px 0 rgb(255 255 255 / 0.08),
+    0 8px 20px rgb(0 0 0 / 0.45);
+  transform-origin: 100% 100%;
+  animation: vol-in 160ms var(--ease-out-quint);
+  z-index: 5;
+}
+
+@keyframes vol-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.94);
+  }
+}
+
+.vol-rail {
+  display: flex;
+  align-items: center;
+  width: 100px;
+  height: 16px;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.vol-track {
+  position: relative;
+  width: 100%;
+  height: var(--i-progress-height);
+  border-radius: calc(var(--i-progress-height) / 2);
+  background: rgb(255 255 255 / 0.18);
+  overflow: hidden;
+}
+
+.vol-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 100%;
+  border-radius: inherit;
+  background: var(--i-text);
+  transform: scaleX(var(--p, 0));
+  transform-origin: 0 50%;
+  transition: transform 90ms linear;
+}
+
+.vol-value {
+  min-width: 27px;
+  text-align: right;
+  color: var(--i-dim);
+  font-size: 10px;
+  font-weight: 560;
+  letter-spacing: 0.01em;
+}
+
+.island-control-side[data-active="true"] {
+  color: var(--i-text);
+}
+
+.vol-rail:focus-visible,
+.island-control-side:focus-visible {
+  outline: 2px solid var(--i-accent);
+  outline-offset: 2px;
 }
 
 /* ── page indicator: the pages' own icons, active in a white pill ── */
@@ -1274,6 +1466,37 @@
   gap: var(--space-2);
 }
 
+/* Idle: three preset lengths and a custom field on one row, Start on the
+   right; the completed count sits quiet underneath. Running: the same page
+   becomes the countdown with pause/stop and the bar. */
+.focus-idle,
+.focus-run {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.focus-presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.focus-custom {
+  width: auto;
+}
+
+/* The chosen preset reads pressed without spending the accent. */
+.notch-root .focus-preset[data-active="true"] {
+  background: var(--ss-ink-3);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
+}
+
+.focus-start {
+  margin-left: auto;
+}
+
 .focus-row {
   display: flex;
   align-items: center;
@@ -1327,13 +1550,80 @@
   color: var(--text-tertiary);
 }
 
-/* -------------------------------------------------------------- water */
-
+/* Water. Two faces: until a goal is saved the page *is* the prompt; after,
+   a ring shows today against the goal, the quick pours sit on one row, and
+   the pencil reopens the prompt in place. */
 .water-page {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 26px auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.water-prompt {
+  gap: var(--space-1);
+}
+
+.water-prompt-title {
+  color: var(--i-text);
+  font-weight: 600;
+}
+
+.water-prompt-row {
+  display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
+}
+
+.water-unit-l {
+  color: var(--i-dim);
+}
+
+.water-prompt-hint {
+  color: var(--text-tertiary);
+}
+
+.water-main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The ring: one track, one arc, round caps — 44px so it reads at a glance. */
+.water-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+
+.water-ring svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.water-ring-track {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.12);
+  stroke-width: 5;
+}
+
+.water-ring-fill {
+  fill: none;
+  stroke: var(--i-accent);
+  stroke-width: 5;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 420ms var(--ease-out-quint);
+}
+
+.water-ring-label {
+  position: relative;
+  color: var(--i-text);
 }
 
 .water-stats {
@@ -1341,6 +1631,7 @@
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
+  flex: 1;
 }
 
 .water-amount {
@@ -1358,114 +1649,273 @@
   color: var(--text-tertiary);
 }
 
-.bottle {
-  display: flex;
-  align-items: flex-end;
-  width: 26px;
-  height: 64px;
-  padding: 2px;
-  border-radius: var(--radius-sm) var(--radius-sm) var(--radius-md) var(--radius-md);
-  background: rgb(var(--paper) / 0.04);
-  box-shadow: inset 0 0 0 1px rgb(var(--paper) / 0.13);
-}
-
-.bottle-fill {
-  width: 100%;
-  border-radius: 4px 4px 7px 7px;
-  background: linear-gradient(
-    180deg,
-    rgb(var(--accent) / 0.9),
-    rgb(var(--accent) / 0.5)
-  );
-  transition: height 560ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.drink-button {
-  position: relative;
-  height: 28px;
-  padding: 0 var(--space-3);
+/* Edit / undo / add: quiet 24px wells on the kit's control rhythm. */
+.water-icon-button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  padding: 0;
   border: 0;
-  border-radius: 999px;
-  background: rgb(var(--paper) / 0.92);
-  color: var(--text-on-light);
+  border-radius: 7px;
+  background: rgb(255 255 255 / 0.06);
+  color: var(--i-dim);
   transition:
     background-color 140ms ease-out,
-    transform 90ms ease-out;
+    color 140ms ease-out,
+    transform 100ms ease-out;
 }
 
-.drink-button::after {
-  content: "";
-  position: absolute;
-  inset: -5px;
-  border-radius: 999px;
+.water-icon-button svg {
+  width: 13px;
+  height: 13px;
 }
 
 @media (hover: hover) {
-  .drink-button:hover {
-    background: rgb(var(--paper));
+  .water-icon-button:hover {
+    background: rgb(255 255 255 / 0.12);
+    color: var(--i-text);
   }
 }
 
-.drink-button:active {
-  transform: scale(0.96);
+.water-icon-button:active {
+  transform: scale(0.92);
 }
 
-.drink-button:disabled {
-  background: rgb(var(--paper) / 0.08);
-  color: var(--text-tertiary);
+.water-icon-button:disabled {
+  opacity: 0.35;
+}
+
+.water-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.water-custom {
+  width: auto;
 }
 
 /* -------------------------------------------------------------- shelf */
 
+/* Shelf: a toolbar, then a two-up grid of holding tiles. The list scrolls
+   inside the page when it outgrows the island; a tile that lost its file
+   stays, dimmed, saying "Missing". */
 .shelf-page {
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: var(--space-1);
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 0;
 }
 
-.shelf-list,
+.shelf-grid,
 .todo-list {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.shelf-row {
+.shelf-toolbar {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  height: 28px;
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-sm);
-}
-
-.shelf-icon {
-  display: grid;
-  place-items: center;
   flex: none;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--radius-sm);
-  background: rgb(var(--paper) / 0.07);
-  color: var(--text-secondary);
+  min-height: 24px;
 }
 
-.shelf-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.shelf-meta {
-  flex: none;
+.shelf-count {
   color: var(--text-tertiary);
 }
 
-.shelf-more {
-  padding-left: 4px;
+.shelf-drop {
+  margin-left: auto;
+  color: var(--i-accent);
+}
+
+.shelf-clear {
+  margin-left: auto;
+}
+
+.shelf-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 6px;
+  min-height: 0;
+  padding-bottom: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.shelf-grid::-webkit-scrollbar {
+  width: 4px;
+}
+
+.shelf-grid::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.16);
+}
+
+.shelf-tile {
+  position: relative;
+  min-width: 0;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.055);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  transition: background-color 140ms ease-out;
+}
+
+@media (hover: hover) {
+  .shelf-tile:hover {
+    background: rgb(255 255 255 / 0.09);
+  }
+}
+
+.shelf-tile[data-missing="true"] {
+  opacity: 0.45;
+}
+
+.shelf-tile-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 22px 7px 8px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  text-align: left;
+  min-width: 0;
+}
+
+.shelf-tile[data-missing="true"] .shelf-tile-open {
+  cursor: default;
+}
+
+.shelf-tile-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: rgb(255 255 255 / 0.07);
+  color: var(--i-text);
+}
+
+.shelf-tile-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+.shelf-tile-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+/* 11px: a filename is information, not a heading; it still needs to lead. */
+.shelf-tile-name {
+  font-size: 11px;
+  font-weight: 550;
+  letter-spacing: -0.005em;
+  color: var(--i-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shelf-tile-meta {
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shelf-tile-remove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.55);
+  color: rgb(255 255 255 / 0.7);
+  opacity: 0;
+  transition:
+    opacity 120ms ease-out,
+    background-color 120ms ease-out,
+    color 120ms ease-out;
+}
+
+.shelf-tile:hover .shelf-tile-remove,
+.shelf-tile:focus-within .shelf-tile-remove {
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .shelf-tile-remove:hover {
+    background: rgb(0 0 0 / 0.8);
+    color: #fff;
+  }
+}
+
+.shelf-tile-remove:active {
+  transform: scale(0.9);
+}
+
+/* Empty: the page reads as a drop well, and lights while a drag is over. */
+.shelf-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 100%;
+  border: 1px dashed rgb(255 255 255 / 0.14);
+  border-radius: 12px;
+  text-align: center;
+  transition:
+    border-color 160ms ease-out,
+    background-color 160ms ease-out;
+}
+
+.shelf-empty[data-active] {
+  border-color: var(--i-accent);
+  background: rgb(48 209 88 / 0.06);
+}
+
+.shelf-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-bottom: 2px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.06);
+  color: var(--i-dim);
+}
+
+.shelf-empty-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.shelf-empty-title {
+  color: var(--i-text);
+}
+
+.shelf-empty-hint {
   color: var(--text-tertiary);
 }
 
@@ -1474,16 +1924,143 @@
 .todo-page {
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: var(--space-1);
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 0;
+}
+
+/* Add row: the input wears the kit's field skin; the + key matches the
+   island's 24px control rhythm. */
+.todo-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.todo-add-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.todo-add-button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: rgb(255 255 255 / 0.08);
+  color: var(--i-text);
+  transition:
+    background-color 140ms ease-out,
+    transform 100ms ease-out;
+}
+
+.todo-add-button svg {
+  width: 13px;
+  height: 13px;
+}
+
+@media (hover: hover) {
+  .todo-add-button:hover {
+    background: rgb(255 255 255 / 0.14);
+  }
+}
+
+.todo-add-button:active {
+  transform: scale(0.92);
+}
+
+/* An empty submit is refused with a small side-to-side nudge, not a dialog. */
+@media (prefers-reduced-motion: no-preference) {
+  .miro-reject {
+    animation: miro-reject 320ms ease-in-out;
+  }
+}
+
+@keyframes miro-reject {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-3px);
+  }
+  50% {
+    transform: translateX(3px);
+  }
+  75% {
+    transform: translateX(-2px);
+  }
+}
+
+/* The list scrolls if it outgrows the island; the add row stays put. */
+.todo-list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.todo-list::-webkit-scrollbar {
+  width: 4px;
+}
+
+.todo-list::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.16);
 }
 
 .todo-row {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  height: 20px;
+  gap: 6px;
+  min-height: 22px;
   padding: 0 var(--space-1);
+}
+
+.todo-edit-field {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Delete reads quiet until the row is looked at — the x is always in the
+   tab order and named, it just does not shout from every row. */
+.todo-delete {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-tertiary);
+  opacity: 0.35;
+  transition:
+    opacity 120ms ease-out,
+    background-color 120ms ease-out,
+    color 120ms ease-out;
+}
+
+.todo-row:hover .todo-delete,
+.todo-row:focus-within .todo-delete,
+.todo-delete:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .todo-delete:hover {
+    background: rgb(var(--danger) / 0.18);
+    color: rgb(var(--danger));
+  }
+}
+
+.todo-delete:active {
+  transform: scale(0.9);
 }
 
 .todo-check {
@@ -2336,7 +2913,7 @@
   }
 
   .lyrics-track,
-  .bottle-fill,
+  .water-ring-fill,
   .focus-bar,
   .scrubber-thumb,
   .scrubber-rail,
@@ -2344,6 +2921,12 @@
   .stat-meter-fill,
   .music-view {
     transition-duration: 0.01ms;
+  }
+
+  /* §14 — the volume popover appears without the grow-in; the rail still
+     tracks the finger 1:1. */
+  .vol-pop {
+    animation: none;
   }
 
   /* §14 — transient states keep the cross-fade that says "something
