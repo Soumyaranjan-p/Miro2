@@ -23,6 +23,10 @@ const clampGoal = (litres: number) =>
  * quick pours add, a custom amount lands exactly, undo takes back the last
  * pour, and the pencil reopens the prompt. Intake resets at local midnight
  * on the Rust side; the goal survives.
+ *
+ * The goal field deliberately does not autofocus: every page mounts inside
+ * the collapsed notch, so a hidden field taking DOM focus would hold the
+ * notch open and steal the keyboard from whatever is underneath.
  */
 export function WaterPage() {
   const { snapshot, setWaterGoal, drink, undoDrink, setTyping } = useModel();
@@ -65,7 +69,6 @@ export function WaterPage() {
             aria-label="Daily water goal in litres"
             placeholder="2.0"
             inputMode="decimal"
-            autoFocus={!hasGoal}
             value={goalDraft}
             data-error={goalError || undefined}
             onChange={(event) => {

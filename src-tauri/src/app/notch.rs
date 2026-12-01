@@ -10,7 +10,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 
-use super::fullscreen::{cursor_position, foreground_is_fullscreen};
+use super::fullscreen::{capture_overlay_active, cursor_position, foreground_is_fullscreen};
 use super::hover::{HoverTracker, NotchPhase};
 use super::monitor::top_center_rect;
 use crate::ipc::types::NotchState;
@@ -24,6 +24,10 @@ const EXPANDED_WIDTH: f64 = 400.0;
 const EXPANDED_HEIGHT: f64 = 210.0;
 const TICK_MS: u64 = 60;
 const SLOW_TICK_EVERY: u32 = 8;
+/// How often to look for a screenshot overlay. Faster than the fullscreen
+/// poll so a capture freezes the hover machine before its 300 ms collapse
+/// grace can fire.
+const CAPTURE_POLL_EVERY: u32 = 3;
 /// The invisible hover zone around the notch; the spec asks for ~8px past
 /// the sliver, which this padding provides on every side.
 const HOVER_PADDING: i32 = 8;
@@ -120,6 +124,17 @@ impl NotchRuntime {
     }
 }
 
+/// Why the window is off-screen. Keeping the two reasons apart matters: a
+/// fullscreen app must not look like a hotkey toggle (which would make the
+/// notch pop back a tick later), and a capture overlay must not trigger
+/// either path at all.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Visibility {
+    Shown,
+    HiddenByFullscreen,
+    HiddenByHotkey,
+}
+
 pub fn spawn(app: AppHandle) {
     thread::Builder::new()
         .name(String::from("miro-notch"))
@@ -161,7 +176,8 @@ fn run(app: AppHandle) {
     let runtime = app.state::<NotchRuntime>();
     let started = Instant::now();
     let mut tracker = HoverTracker::new();
-    let mut off_screen = false;
+    let mut visibility = Visibility::Shown;
+    let mut capture_hold = false;
     let mut tick: u32 = 0;
 
     hide_from_taskbar(&window);
@@ -181,52 +197,76 @@ fn run(app: AppHandle) {
         let now_ms = started.elapsed().as_millis() as u64;
         let prefs = runtime.prefs();
 
+        // Screenshot tools (PrtScn → Snipping Tool, ShareX, …) draw a
+        // full-monitor overlay. Poll for one before the hover machine can
+        // collapse the notch out from under the capture.
+        if tick % CAPTURE_POLL_EVERY == 0 {
+            capture_hold = capture_overlay_active(&window);
+        }
+
         // The hotkey wins over everything: fully off until toggled back.
-        if prefs.disabled && !off_screen {
-            off_screen = true;
+        if prefs.disabled && visibility != Visibility::HiddenByHotkey {
+            visibility = Visibility::HiddenByHotkey;
             tracker.reset();
             let _ = window.hide();
             publish(&window, &runtime, NotchPhase::Hidden);
-        } else if !prefs.disabled && off_screen {
-            off_screen = false;
+        } else if !prefs.disabled && visibility == Visibility::HiddenByHotkey {
+            visibility = Visibility::Shown;
             tracker.reset();
             let _ = place(&window, NotchPhase::Sliver);
             let _ = window.show();
             publish(&window, &runtime, NotchPhase::Sliver);
         }
 
-        if tick % SLOW_TICK_EVERY == 0 && !off_screen {
-            let fullscreen = foreground_is_fullscreen(&window);
+        if tick % SLOW_TICK_EVERY == 0 {
+            // Refresh here too: this is the decision that can hide the notch,
+            // so it must not use a capture state from before the overlay opened.
+            capture_hold = capture_overlay_active(&window);
 
-            if fullscreen && prefs.hide_on_fullscreen && !off_screen {
-                off_screen = true;
-                tracker.reset();
-                let _ = window.hide();
-                publish(&window, &runtime, NotchPhase::Hidden);
-            } else if !fullscreen && off_screen && !prefs.disabled {
-                off_screen = false;
-                tracker.reset();
-                let _ = place(&window, NotchPhase::Sliver);
-                let _ = window.show();
-                publish(&window, &runtime, NotchPhase::Sliver);
-            } else if !off_screen {
-                ensure_layout(&window, tracker.phase());
+            if !capture_hold && !prefs.disabled {
+                let fullscreen = foreground_is_fullscreen(&window);
+
+                match visibility {
+                    Visibility::HiddenByFullscreen
+                        if !fullscreen || !prefs.hide_on_fullscreen =>
+                    {
+                        visibility = Visibility::Shown;
+                        tracker.reset();
+                        let _ = place(&window, NotchPhase::Sliver);
+                        let _ = window.show();
+                        publish(&window, &runtime, NotchPhase::Sliver);
+                    }
+                    Visibility::Shown if fullscreen && prefs.hide_on_fullscreen => {
+                        visibility = Visibility::HiddenByFullscreen;
+                        tracker.reset();
+                        let _ = window.hide();
+                        publish(&window, &runtime, NotchPhase::Hidden);
+                    }
+                    Visibility::Shown => {
+                        ensure_layout(&window, tracker.phase());
+                    }
+                    _ => {}
+                }
             }
         }
 
         // A click or a forced phase from the frontend lands here, so the
-        // machine and the window move together.
-        if let Some(phase) = runtime.take_request() {
-            if !off_screen && phase != tracker.phase() {
-                tracker.force(phase, now_ms);
-                if apply_phase(&window, tracker.phase()).is_err() {
-                    break;
+        // machine and the window move together. While a capture overlay is
+        // open the notch holds its current phase: the user is framing a
+        // screenshot, not interacting with the notch.
+        if !capture_hold {
+            if let Some(phase) = runtime.take_request() {
+                if visibility == Visibility::Shown && phase != tracker.phase() {
+                    tracker.force(phase, now_ms);
+                    if apply_phase(&window, tracker.phase()).is_err() {
+                        break;
+                    }
+                    publish(&window, &runtime, tracker.phase());
                 }
-                publish(&window, &runtime, tracker.phase());
             }
         }
 
-        if !off_screen {
+        if visibility == Visibility::Shown && !capture_hold {
             // A held notch (user is typing) reads as hovered no matter where
             // the mouse went, so the machine never walks it down mid-input.
             let inside = cursor_inside(&window) || runtime.is_held();
