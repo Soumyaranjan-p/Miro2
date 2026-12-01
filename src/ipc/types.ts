@@ -40,6 +40,11 @@ export interface NotchState {
   showClockDate: boolean;
 }
 
+export interface NotchPrefs {
+  hideOnFullscreen: boolean;
+  autoHideDelayMs: number;
+}
+
 export interface Settings {
   theme: ThemeMode;
   language: Lang;

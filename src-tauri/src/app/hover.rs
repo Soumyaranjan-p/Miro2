@@ -35,6 +35,7 @@ pub struct HoverTracker {
     phase: NotchPhase,
     inside: bool,
     since_ms: u64,
+    hide_delay_ms: u64,
 }
 
 impl HoverTracker {
@@ -43,11 +44,18 @@ impl HoverTracker {
             phase: NotchPhase::Sliver,
             inside: false,
             since_ms: 0,
+            hide_delay_ms: HIDE_DELAY_MS,
         }
     }
 
     pub fn phase(&self) -> NotchPhase {
         self.phase
+    }
+
+    /// The collapsed → sliver rest, overridden by the Settings control.
+    /// Clamped so a bad value can never pin the pill open.
+    pub fn set_hide_delay(&mut self, ms: u64) {
+        self.hide_delay_ms = ms.clamp(200, 5_000);
     }
 
     pub fn reset(&mut self) {
@@ -91,7 +99,7 @@ impl HoverTracker {
                     } else {
                         self.phase
                     }
-                } else if elapsed >= HIDE_DELAY_MS {
+                } else if elapsed >= self.hide_delay_ms {
                     NotchPhase::Sliver
                 } else {
                     self.phase
@@ -189,6 +197,19 @@ mod tests {
         tracker.step(false, HOVER_INTENT_MS + 10);
         assert_eq!(
             tracker.step(false, HOVER_INTENT_MS + 10 + HIDE_DELAY_MS),
+            NotchPhase::Sliver
+        );
+    }
+
+    #[test]
+    fn the_hide_delay_follows_the_preference() {
+        let mut tracker = HoverTracker::new();
+        tracker.set_hide_delay(300);
+        tracker.step(true, 0);
+        tracker.step(true, HOVER_INTENT_MS);
+        tracker.step(false, HOVER_INTENT_MS + 10);
+        assert_eq!(
+            tracker.step(false, HOVER_INTENT_MS + 10 + 300),
             NotchPhase::Sliver
         );
     }

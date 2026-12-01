@@ -9,6 +9,7 @@ import type {
   FocusState,
   MediaAction,
   MediaState,
+  NotchPrefs,
   NotchState,
   PowerState,
   Settings,
@@ -188,7 +189,18 @@ export async function controlMedia(
   targetMs?: number,
 ): Promise<void> {
   if (!isTauri) return;
-  await invoke("media_control", { action, targetMs });
+  // The scrubber derives its target from a pixel ratio, so it arrives
+  // fractional and sometimes negative. The Rust command takes a whole,
+  // non-negative millisecond count and rejects the whole invoke otherwise —
+  // the UI still paints, so the bug looks like a dead scrubber. Round at the
+  // one boundary every caller crosses.
+  const target =
+    targetMs === undefined ? undefined : Math.max(0, Math.round(targetMs));
+  try {
+    await invoke("media_control", { action, targetMs: target });
+  } catch (error) {
+    console.error("[media] command failed", action, error);
+  }
 }
 
 /** Click-to-expand: the machine jumps to expanded and hover flow resumes. */
@@ -204,6 +216,12 @@ export async function notchPrefsSet(
 ): Promise<void> {
   if (!isTauri) return;
   await invoke("notch_prefs_set", { hideOnFullscreen, autoHideDelayMs });
+}
+
+/** The live session prefs, read back by the Settings page. */
+export async function notchPrefsGet(): Promise<NotchPrefs | null> {
+  if (!isTauri) return null;
+  return invoke<NotchPrefs>("notch_prefs_get");
 }
 
 /**

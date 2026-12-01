@@ -32,6 +32,10 @@ const CAPTURE_POLL_EVERY: u32 = 3;
 /// the sliver, which this padding provides on every side.
 const HOVER_PADDING: i32 = 8;
 
+/// How long the window keeps its old, larger rect after a phase shrinks.
+/// Matches the shell spring's settle time (`springPresets.island`).
+const SHRINK_SETTLE_MS: u64 = 320;
+
 /// Session preferences, set from the Settings page and the global hotkey.
 #[derive(Clone, Copy)]
 pub struct NotchPrefs {
@@ -84,7 +88,7 @@ impl NotchRuntime {
     pub fn set_prefs(&self, hide_on_fullscreen: bool, auto_hide_delay_ms: u64) {
         if let Ok(mut prefs) = self.prefs.lock() {
             prefs.hide_on_fullscreen = hide_on_fullscreen;
-            prefs.auto_hide_delay_ms = auto_hide_delay_ms;
+            prefs.auto_hide_delay_ms = auto_hide_delay_ms.clamp(200, 5_000);
         }
     }
 
@@ -179,6 +183,7 @@ fn run(app: AppHandle) {
     let mut visibility = Visibility::Shown;
     let mut capture_hold = false;
     let mut tick: u32 = 0;
+    let mut pending_shrink: Option<u64> = None;
 
     hide_from_taskbar(&window);
     if place(&window, NotchPhase::Sliver).is_err() {
@@ -196,6 +201,15 @@ fn run(app: AppHandle) {
 
         let now_ms = started.elapsed().as_millis() as u64;
         let prefs = runtime.prefs();
+
+        if let Some(deadline) = pending_shrink {
+            if now_ms >= deadline {
+                pending_shrink = None;
+                if place(&window, tracker.phase()).is_err() {
+                    break;
+                }
+            }
+        }
 
         // Screenshot tools (PrtScn → Snipping Tool, ShareX, …) draw a
         // full-monitor overlay. Poll for one before the hover machine can
@@ -242,7 +256,7 @@ fn run(app: AppHandle) {
                         let _ = window.hide();
                         publish(&window, &runtime, NotchPhase::Hidden);
                     }
-                    Visibility::Shown => {
+                    Visibility::Shown if pending_shrink.is_none() => {
                         ensure_layout(&window, tracker.phase());
                     }
                     _ => {}
@@ -258,7 +272,7 @@ fn run(app: AppHandle) {
             if let Some(phase) = runtime.take_request() {
                 if visibility == Visibility::Shown && phase != tracker.phase() {
                     tracker.force(phase, now_ms);
-                    if apply_phase(&window, tracker.phase()).is_err() {
+                    if apply_phase(&window, tracker.phase(), now_ms, &mut pending_shrink).is_err() {
                         break;
                     }
                     publish(&window, &runtime, tracker.phase());
@@ -270,10 +284,11 @@ fn run(app: AppHandle) {
             // A held notch (user is typing) reads as hovered no matter where
             // the mouse went, so the machine never walks it down mid-input.
             let inside = cursor_inside(&window) || runtime.is_held();
+            tracker.set_hide_delay(prefs.auto_hide_delay_ms);
             let phase = tracker.step(inside, now_ms);
 
             if phase != runtime.phase() {
-                if apply_phase(&window, phase).is_err() {
+                if apply_phase(&window, phase, now_ms, &mut pending_shrink).is_err() {
                     break;
                 }
                 publish(&window, &runtime, phase);
@@ -321,11 +336,32 @@ fn target_rect(monitor: &Monitor, phase: NotchPhase) -> (i32, i32, u32, u32) {
     )
 }
 
-fn apply_phase(window: &WebviewWindow, phase: NotchPhase) -> tauri::Result<()> {
-    match phase {
-        NotchPhase::Hidden => Ok(()),
-        _ => place(window, phase),
+/// The native window is the viewport for the CSS shell. Shrinking it on the
+/// same frame as a phase change would clip the whole exit animation, so the
+/// old, larger rect is held until the shell's spring has settled.
+fn apply_phase(
+    window: &WebviewWindow,
+    phase: NotchPhase,
+    now_ms: u64,
+    pending_shrink: &mut Option<u64>,
+) -> tauri::Result<()> {
+    if phase == NotchPhase::Hidden {
+        return Ok(());
     }
+
+    let (width, height) = dimensions(phase);
+    let (current_width, current_height) = window
+        .outer_size()
+        .map(|size| (size.width as f64, size.height as f64))
+        .unwrap_or((0.0, 0.0));
+
+    if current_width > 0.0 && (width < current_width - 0.5 || height < current_height - 0.5) {
+        *pending_shrink = Some(now_ms + SHRINK_SETTLE_MS);
+        return Ok(());
+    }
+
+    *pending_shrink = None;
+    place(window, phase)
 }
 
 fn place(window: &WebviewWindow, phase: NotchPhase) -> tauri::Result<()> {

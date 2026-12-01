@@ -13,8 +13,8 @@ use crate::state::{PersistedState, StateRuntime};
 use crate::usage::{store, UsageRuntime};
 
 use super::types::{
-    build_snapshot, AppSnapshot, NotchState, ShelfItem, ShelfKind, TodoItem, UsageSettings,
-    VolumeState,
+    build_snapshot, AppSnapshot, NotchPrefsState, NotchState, ShelfItem, ShelfKind, TodoItem,
+    UsageSettings, VolumeState,
 };
 
 #[tauri::command]
@@ -42,6 +42,17 @@ pub fn notch_prefs_set(
     runtime.set_prefs(hide_on_fullscreen, auto_hide_delay_ms);
 }
 
+/// The Settings page reads the live prefs back on mount so its segmented
+/// control shows the delay that is actually in force.
+#[tauri::command]
+pub fn notch_prefs_get(runtime: State<'_, NotchRuntime>) -> NotchPrefsState {
+    let prefs = runtime.prefs();
+    NotchPrefsState {
+        hide_on_fullscreen: prefs.hide_on_fullscreen,
+        auto_hide_delay_ms: prefs.auto_hide_delay_ms,
+    }
+}
+
 /// Typing mode for notch inputs: hold the expanded phase against the mouse
 /// leaving, and give the window keyboard focus so the input can be typed in.
 /// `false` on blur releases both.
@@ -63,20 +74,34 @@ pub fn app_snapshot(
     state: State<'_, StateRuntime>,
     focus: State<'_, FocusRuntime>,
     volume: State<'_, VolumeRuntime>,
+    lyrics: State<'_, crate::lyrics::LyricsRuntime>,
 ) -> AppSnapshot {
     let (persisted, _rolled) = state.snapshot(&app);
     let live_focus = focus.live(&app);
     let level = volume.last.lock().expect("volume cache mutex").clone();
-    build_snapshot(runtime.phase(), &persisted, live_focus, level)
+    build_snapshot(
+        runtime.phase(),
+        &persisted,
+        live_focus,
+        level,
+        lyrics.snapshot(),
+    )
 }
 
 /// Frontend → YouTube: play/pause/next/previous via SMTC, seek via guarded
 /// arrow keys (see media.rs). Best-effort; the next poll reports reality.
+///
+/// `target_ms` is `f64` on purpose: the scrubber computes a position from a
+/// pixel ratio, so it arrives fractional and occasionally negative. A `u64`
+/// parameter rejects the whole invoke ("invalid type: floating point,
+/// expected u64") before the media thread ever sees it, which looks exactly
+/// like a dead scrubber — the UI paints optimistically and playback never
+/// moves. Rounding here keeps every caller honest.
 #[tauri::command]
 pub fn media_control(
     runtime: State<'_, MediaRuntime>,
     action: String,
-    target_ms: Option<u64>,
+    target_ms: Option<f64>,
 ) -> Result<(), String> {
     let command = match action.as_str() {
         "toggle" => MediaCommand::Toggle,
@@ -84,7 +109,7 @@ pub fn media_control(
         "pause" => MediaCommand::Pause,
         "next" => MediaCommand::Next,
         "previous" => MediaCommand::Previous,
-        "seek" => MediaCommand::Seek(target_ms.unwrap_or(0)),
+        "seek" => MediaCommand::Seek(target_ms.unwrap_or(0.0).max(0.0).round() as u64),
         other => return Err(format!("unknown media action: {other}")),
     };
     runtime.send(command)

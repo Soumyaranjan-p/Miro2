@@ -123,11 +123,22 @@ fn run(app: AppHandle, rx: Receiver<MediaCommand>) {
 
     let mut had_session = false;
     let mut artwork = ArtworkCache::default();
+    // The last track the lyrics worker was told about. Only changes are sent,
+    // so an unchanged song does not wake it twice a second.
+    let mut lyrics_key: Option<String> = None;
 
     loop {
         drain_commands(&app, &manager, &rx);
 
         let state = read_session(&manager, &mut artwork);
+
+        let key = state.as_ref().map(crate::lyrics::track_key);
+        if key != lyrics_key {
+            lyrics_key = key;
+            if let Some(lyrics) = app.try_state::<crate::lyrics::LyricsRuntime>() {
+                lyrics.track(state.as_ref());
+            }
+        }
 
         // Nothing playing is worth announcing once, not sixty times a minute.
         if state.is_some() || had_session {

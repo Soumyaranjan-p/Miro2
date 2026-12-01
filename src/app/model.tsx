@@ -390,16 +390,19 @@ export function NotchProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const seek = useCallback((ms: number) => {
+    // Whole milliseconds: the scrubber's pixel ratio rarely lands on one, and
+    // the IPC boundary rejects a fractional target before it ever seeks.
+    const targetMs = Math.round(ms);
     setSnapshot(
       patchSnapshot((current) => {
         const media = current.media;
         if (!media) return current;
-        const positionMs = Math.min(media.durationMs, Math.max(0, ms));
+        const positionMs = Math.min(media.durationMs, Math.max(0, targetMs));
         return { ...current, media: { ...media, positionMs } };
       }),
     );
-    seekGuardRef.current = { targetMs: ms, at: Date.now() };
-    void controlMedia("seek", ms);
+    seekGuardRef.current = { targetMs, at: Date.now() };
+    void controlMedia("seek", targetMs);
   }, []);
 
   const nextTrack = useCallback(() => {

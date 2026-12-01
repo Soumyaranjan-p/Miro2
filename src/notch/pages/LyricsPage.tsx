@@ -3,13 +3,12 @@ import { useMemo } from "react";
 import { useModel } from "../../app/model";
 import { EmptyState } from "./EmptyState";
 
-const LINE_HEIGHT = 24;
-const VIEWPORT_HEIGHT = 90;
-
 export function LyricsPage() {
-  const { snapshot, seek } = useModel();
+  const { snapshot } = useModel();
   const { lyrics, media } = snapshot;
 
+  // Determine the "active" line index based on current playback position.
+  // We find the last line whose timestamp is <= current position.
   const activeIndex = useMemo(() => {
     if (!media) return 0;
     let index = 0;
@@ -18,6 +17,17 @@ export function LyricsPage() {
     });
     return index;
   }, [lyrics.lines, media]);
+
+  // --- Status / empty handling ---
+  if (lyrics.status === "empty") {
+    return (
+      <div className="lyrics-container">
+        <div className="lyric-line lyric-line--dim">No synced lyrics</div>
+        <div className="lyric-line lyric-line--active">No synced lyrics</div>
+        <div className="lyric-line lyric-line--dim">No synced lyrics</div>
+      </div>
+    );
+  }
 
   if (lyrics.status !== "ready" || lyrics.lines.length === 0) {
     return (
@@ -28,31 +38,37 @@ export function LyricsPage() {
     );
   }
 
-  // Center the active line in the viewport; nearby lines fade at the edges.
-  const offset =
-    VIEWPORT_HEIGHT / 2 - (activeIndex * LINE_HEIGHT + LINE_HEIGHT / 2);
+  // --- Build the 3-line karaoke strip ---
+  // We always show exactly 3 lines: Previous (dim), Active (bright), Next (dim).
+  // The "window" of three lines is determined by activeIndex.
+  //   - Line at activeIndex-1 becomes "Previous" (dims, sits at top)
+  //   - Line at activeIndex becomes "Active" (bold white, middle)
+  //   - Line at activeIndex+1 becomes "Next" (dim, sits at bottom)
+  // Clamp indices so we never go out of bounds.
+
+  const clamp = (i: number, min: number, max: number) =>
+    i < min ? min : i > max ? max : i;
+
+  const iPrev = clamp(activeIndex - 1, 0, lyrics.lines.length - 1);
+  const iAct = clamp(activeIndex, 0, lyrics.lines.length - 1);
+  const iNxt = clamp(activeIndex + 1, 0, lyrics.lines.length - 1);
+
+  // When there's only 1 line, it appears in the middle slot dimmed.
+  // When there are 2 lines, the first is dimmed (top), second is bold (middle), bottom is dimmed copy.
+  const prevLine = lyrics.lines[iPrev];
+  const actLine = lyrics.lines[iAct];
+  const nxtLine = lyrics.lines[iNxt];
 
   return (
-    <div className="page lyrics-page">
-      <div className="lyrics-viewport">
-        <div
-          className="lyrics-track"
-          style={{ transform: `translateY(${offset}px)` }}
-        >
-          {lyrics.lines.map((line, index) => (
-            <button
-              key={`${line.atMs}-${index}`}
-              type="button"
-              className="lyric t-body"
-              data-active={index === activeIndex ? "true" : undefined}
-              tabIndex={-1}
-              onClick={() => seek(line.atMs)}
-            >
-              {line.text}
-            </button>
-          ))}
-        </div>
-      </div>
+    <div className="lyrics-container">
+      {/* Previous line (top) - always dimmed */}
+      <div className="lyric-line lyric-line--dim">{prevLine.text}</div>
+
+      {/* Active line (middle) - bright white */}
+      <div className="lyric-line lyric-line--active">{actLine.text}</div>
+
+      {/* Next line (bottom) - always dimmed */}
+      <div className="lyric-line lyric-line--dim">{nxtLine.text}</div>
     </div>
   );
 }

@@ -8,6 +8,14 @@ pub struct NotchState {
     pub phase: NotchPhase,
 }
 
+/// Mirrors `NotchPrefs` in `src/ipc/types.ts`.
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotchPrefsState {
+    pub hide_on_fullscreen: bool,
+    pub auto_hide_delay_ms: u64,
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NotchSnapshot {
@@ -182,6 +190,7 @@ pub fn build_snapshot(
     persisted: &crate::state::PersistedState,
     focus: FocusState,
     volume: VolumeState,
+    lyrics: LyricsState,
 ) -> AppSnapshot {
     AppSnapshot {
         version: 1,
@@ -202,12 +211,7 @@ pub fn build_snapshot(
             collapse_delay_ms: 320,
         },
         media: None,
-        lyrics: LyricsState {
-            track_key: None,
-            status: String::from("idle"),
-            lines: Vec::new(),
-            active_index: 0,
-        },
+        lyrics,
         focus,
         water: crate::state::water::water_state(&persisted.water),
         shelf: persisted.shelf.clone(),

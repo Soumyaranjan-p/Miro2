@@ -326,18 +326,21 @@
   height: var(--h, 8px);
   border-radius: 1px;
   background: var(--i-text);
+  transform-origin: center;
 }
 
 .island-visualizer[data-playing="true"] i {
+  /* Fixed box + scale keeps the same 4px–14px travel on the compositor. */
+  height: var(--i-viz-height);
   animation: island-viz var(--d, 900ms) ease-in-out infinite alternate;
 }
 
 @keyframes island-viz {
   from {
-    height: 4px;
+    transform: scaleY(0.2857); /* 4 / 14 */
   }
   to {
-    height: 14px;
+    transform: scaleY(1); /* 14 / 14 */
   }
 }
 
@@ -1389,7 +1392,50 @@
 
 .lyrics-page {
   position: relative;
+  overflow: hidden;
 }
+
+/* The karaoke lyrics box: exactly 3 fixed vertical lines, no scrolling.
+   Sits in the right-hand panel beside the player. */
+.lyrics-container {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2);
+  height: max-content;
+  // The box owns its height; it never scrolls.
+  overflow: hidden;
+}
+
+/* Individual lyric line. */
+.lyric-line {
+  height: 24px;
+  line-height: 24px;
+  font-size: var(--type-body-size);
+  letter-spacing: var(--type-body-tracking);
+  font-weight: var(--type-body-weight);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    color 200ms ease,
+    font-weight 200ms ease;
+}
+
+/* Top line – "Previous", always dimmed. */
+.lyric-line--dim {
+  color: var(--text-tertiary);
+  font-weight: var(--type-body-weight);
+}
+
+/* Middle line – "Active", bright white when it is the current line. */
+.lyric-line--active {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* Bottom line – "Next", always dimmed (same as top). */
 
 .lyrics-viewport {
   position: absolute;

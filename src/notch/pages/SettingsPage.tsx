@@ -4,6 +4,7 @@ import { useModel } from "../../app/model";
 import {
   getUsageSettings,
   isTauri,
+  notchPrefsGet,
   notchPrefsSet,
   setUsageSettings,
 } from "../../ipc/client";
@@ -71,6 +72,19 @@ export function SettingsPage() {
         if (!cancelled) setUsage(loaded);
       },
     );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isTauri) return;
+    let cancelled = false;
+    void notchPrefsGet().then((loaded) => {
+      if (cancelled || !loaded) return;
+      setHideOnFullscreen(loaded.hideOnFullscreen);
+      setAutoHideDelayMs(loaded.autoHideDelayMs);
+    });
     return () => {
       cancelled = true;
     };

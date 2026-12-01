@@ -8,6 +8,7 @@ mod audio;
 mod bluetooth;
 mod focus;
 mod ipc;
+mod lyrics;
 mod media;
 mod power;
 mod state;
@@ -25,6 +26,7 @@ pub fn run() {
             ipc::commands::notch_state,
             ipc::commands::notch_expand,
             ipc::commands::notch_prefs_set,
+            ipc::commands::notch_prefs_get,
             ipc::commands::notch_typing,
             ipc::commands::app_snapshot,
             ipc::commands::media_control,
@@ -73,6 +75,15 @@ pub fn run() {
 
             let (tx, rx) = mpsc::channel::<media::MediaCommand>();
             app.manage(media::MediaRuntime::new(tx));
+
+            // Lyrics ride on top of the same media poll: the media thread
+            // announces track changes, this worker fetches and publishes.
+            let (lyrics_tx, lyrics_rx) = mpsc::channel::<Option<lyrics::TrackQuery>>();
+            let lyrics_runtime = lyrics::LyricsRuntime::new(lyrics_tx);
+            let lyrics_state = lyrics_runtime.shared();
+            app.manage(lyrics_runtime);
+            lyrics::spawn(app.handle().clone(), lyrics_rx, lyrics_state);
+
             app::notch::spawn(app.handle().clone());
             media::spawn(app.handle().clone(), rx);
             usage::spawn(app.handle().clone());
