@@ -1,11 +1,16 @@
 //! OpenCode — reads the local SQLite store at
-//! `~/.local/share/opencode/opencode.db` (verified on this machine: the
-//! `session` table already aggregates `tokens_input/output/reasoning/
-//! cache_read/cache_write` per session).
+//! `~/.local/share/opencode/opencode.db`.
 //!
-//! The DB is large (1.3+ GB) and live, so the query walks the rowid index
-//! backwards with a LIMIT instead of scanning, opens read-only, and sets a
-//! busy timeout to coexist with the running tool.
+//! Current OpenCode versions record per-message token counts in
+//! `session_message` (`type = 'assistant'`, JSON `data.tokens`). That is the
+//! preferred source: it timestamps each message, so a long-running session's
+//! usage lands on the day it actually happened. Older stores only have the
+//! per-session aggregate in `session` (dated by `time_created`), which is used
+//! as a fallback when `session_message` does not exist.
+//!
+//! The DB is large (1.3+ GB) and live, so reads open read-only, filter by the
+//! indexed `time_created` column, and set a busy timeout to coexist with the
+//! running tool.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -60,6 +65,51 @@ fn read_entries(path: &PathBuf) -> Option<Vec<(i64, u64)>> {
     .ok()?;
     connection.busy_timeout(Duration::from_secs(2)).ok()?;
 
+    let cutoff = chrono::Utc::now().timestamp_millis() - LOOKBACK_DAYS * 24 * 3_600_000;
+
+    // Newer stores: one row per assistant message, timestamped when it ran.
+    // `None` means the table is absent (older store) or unreadable, in which
+    // case the session aggregate below still works.
+    read_message_entries(&connection, cutoff).or_else(|| read_session_entries(&connection, cutoff))
+}
+
+/// Per-message usage, the accurate source. `json_valid` keeps a single
+/// malformed row from aborting the whole query; missing token fields read as
+/// zero.
+fn read_message_entries(connection: &Connection, cutoff: i64) -> Option<Vec<(i64, u64)>> {
+    let mut statement = connection
+        .prepare(
+            "SELECT time_created,
+                    COALESCE(json_extract(data, '$.tokens.input'), 0),
+                    COALESCE(json_extract(data, '$.tokens.output'), 0),
+                    COALESCE(json_extract(data, '$.tokens.reasoning'), 0),
+                    COALESCE(json_extract(data, '$.tokens.cache.read'), 0),
+                    COALESCE(json_extract(data, '$.tokens.cache.write'), 0)
+             FROM session_message
+             WHERE type = 'assistant' AND time_created >= ? AND json_valid(data)",
+        )
+        .ok()?;
+
+    let mut rows = statement.query([cutoff]).ok()?;
+    let mut entries = Vec::new();
+    while let Ok(Some(row)) = rows.next() {
+        let timestamp = timestamp_ms(row.get(0).ok()?);
+        let tokens: u64 = row.get::<_, i64>(1).ok()?.max(0) as u64
+            + row.get::<_, i64>(2).ok()?.max(0) as u64
+            + row.get::<_, i64>(3).ok()?.max(0) as u64
+            + row.get::<_, i64>(4).ok()?.max(0) as u64
+            + row.get::<_, i64>(5).ok()?.max(0) as u64;
+        if let Some(ms) = timestamp {
+            if tokens > 0 {
+                entries.push((ms, tokens));
+            }
+        }
+    }
+    Some(entries)
+}
+
+/// Older stores: per-session aggregates, dated by session creation.
+fn read_session_entries(connection: &Connection, cutoff: i64) -> Option<Vec<(i64, u64)>> {
     let mut statement = connection
         .prepare(
             "SELECT time_created, tokens_input, tokens_output, tokens_reasoning,
@@ -68,7 +118,6 @@ fn read_entries(path: &PathBuf) -> Option<Vec<(i64, u64)>> {
         )
         .ok()?;
 
-    let cutoff = chrono::Utc::now().timestamp_millis() - LOOKBACK_DAYS * 24 * 3_600_000;
     let mut rows = statement.query([ROW_LIMIT]).ok()?;
 
     let mut entries = Vec::new();

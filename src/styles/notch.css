@@ -1403,7 +1403,7 @@
   gap: 2px;
   padding: var(--space-2);
   height: max-content;
-  // The box owns its height; it never scrolls.
+  /* The box owns its height; it never scrolls. */
   overflow: hidden;
 }
 
@@ -1502,9 +1502,11 @@
 
 /* -------------------------------------------------------------- focus */
 
-/* Ported from prototypes/focus-notch.html: caption + round title on the
-   left, the model clock as the big time, quiet pause + accent done keys,
-   then the linear bar and the next-up line. */
+/* Ported from prototypes/focus-notch.html. Running: the session *is* the
+   ring — one 96px arc with the countdown inside it, caption and keys beside
+   — so the glance answer (how long is left, how far through) is one shape,
+   not a number and a bar competing for the same row. Idle: a segmented
+   length picker with a spring-driven thumb, a custom field, one Start key. */
 .focus-page {
   display: flex;
   flex-direction: column;
@@ -1512,107 +1514,193 @@
   gap: var(--space-2);
 }
 
-/* Idle: three preset lengths and a custom field on one row, Start on the
-   right; the completed count sits quiet underneath. Running: the same page
-   becomes the countdown with pause/stop and the bar. */
-.focus-idle,
-.focus-run {
+.focus-idle {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
 
-.focus-presets {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.focus-custom {
-  width: auto;
-}
-
-/* The chosen preset reads pressed without spending the accent. */
-.notch-root .focus-preset[data-active="true"] {
-  background: var(--ss-ink-3);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
-}
-
-.focus-start {
-  margin-left: auto;
-}
-
-.focus-row {
+.focus-run {
   display: flex;
   align-items: center;
   gap: var(--space-3);
 }
 
-.focus-info {
+/* The ring: one track, one arc, round caps. §11 — the arc is painted from
+   stroke-dashoffset (fill-rate, not layout), and the countdown redraws every
+   250 ms, so the ease matches that beat: a spring would fight a clock. */
+.focus-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  flex: none;
+}
+
+.focus-ring svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.focus-ring-track {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.1);
+  stroke-width: 5;
+}
+
+.focus-ring-fill {
+  fill: none;
+  stroke: var(--i-accent);
+  stroke-width: 5;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 250ms linear;
+}
+
+.focus-ring[data-paused="true"] .focus-ring-fill {
+  stroke: rgb(255 255 255 / 0.34);
+}
+
+/* The one number that matters on this page: Display step, tabular. */
+.focus-ring-time {
+  position: relative;
+  color: var(--i-text);
+}
+
+.focus-run-side {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-items: flex-start;
+  gap: 6px;
   flex: 1;
   min-width: 0;
 }
 
 .focus-caption {
-  color: var(--text-tertiary);
-}
-
-.focus-title {
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* The one number that matters on this page: Display step, tabular. */
-.focus-big-time {
-  color: var(--text-primary);
-}
-
-.focus-track {
-  height: 2px;
-  border-radius: 2px;
-  background: rgb(var(--paper) / 0.12);
-  overflow: hidden;
-}
-
-/* §11 — the bar glides with transform, not width: this animates every second
-   for the whole session, so it stays on the compositor. */
-.focus-bar {
-  width: 100%;
-  height: 100%;
-  border-radius: 2px;
-  background: rgb(var(--accent));
-  transform: scaleX(var(--focus-p, 1));
-  transform-origin: 0 50%;
-  transition: transform 1s linear;
+  color: var(--i-text);
 }
 
 .focus-next {
   color: var(--text-tertiary);
 }
 
-/* Water. Two faces: until a goal is saved the page *is* the prompt; after,
-   a ring shows today against the goal, the quick pours sit on one row, and
-   the pencil reopens the prompt in place. */
+.focus-keys {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: 2px;
+}
+
+/* Idle row 1: the segmented picker, the custom field pushed to the edge so
+   the two ways in never crowd each other. */
+.focus-picker {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.focus-custom {
+  width: auto;
+  margin-left: auto;
+}
+
+.focus-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.focus-count {
+  margin-left: auto;
+  color: var(--text-tertiary);
+}
+
+/* Segmented lengths: a pill track whose thumb is positioned by two springs
+   (§3/§4, driven in FocusPage) rather than by a background swap, so a pick
+   mid-slide continues from where the thumb visibly is. */
+.focus-segments {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  height: 28px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: rgb(255 255 255 / 0.06);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.05);
+}
+
+.focus-segment-thumb {
+  position: absolute;
+  top: 3px;
+  left: 0;
+  width: var(--seg-w, 0);
+  height: 22px;
+  border-radius: var(--radius-pill);
+  background: rgb(255 255 255 / 0.14);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
+  transform: translateX(var(--seg-x, 0));
+  pointer-events: none;
+}
+
+.focus-segment {
+  position: relative;
+  z-index: 1;
+  min-width: 40px;
+  height: 22px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--i-dim);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  font-variant-numeric: tabular-nums;
+  transition:
+    color 160ms var(--ease-out-quint),
+    transform 100ms var(--ease-out-quint);
+}
+
+.focus-segment[data-active="true"] {
+  color: var(--i-text);
+}
+
+.focus-segment:active {
+  transform: scale(0.96);
+}
+
+/* Water. Two faces: until a goal is saved the page is the prompt, set as a
+   quiet card in the middle of the notch; after, a ring carries today against
+   the goal, the quick pours sit on one row, and the pencil reopens the card
+   in place. */
 .water-page {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
 }
 
+/* §12 — the prompt is one raised layer on the island, not a bare row: the
+   ring and card never share the page, so the goal reads as its own moment. */
 .water-prompt {
-  gap: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: rgb(255 255 255 / 0.04);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
 }
 
 .water-prompt-title {
   color: var(--i-text);
-  font-weight: 600;
 }
 
 .water-prompt-row {
@@ -1632,16 +1720,20 @@
 .water-main {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
 }
 
-/* The ring: one track, one arc, round caps — 44px so it reads at a glance. */
+/* The ring: one track, one arc, round caps — 68px so the percent reads from
+   across a desk. The dash length is set inline from the component's radius;
+   the arc itself is a spring value (WaterPage), so a pour that lands mid-sweep
+   carries on from where the arc is instead of jumping to the new number. */
 .water-ring {
+  --water-p: 0;
   position: relative;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 68px;
+  height: 68px;
   flex: none;
 }
 
@@ -1655,16 +1747,17 @@
 
 .water-ring-track {
   fill: none;
-  stroke: rgb(255 255 255 / 0.12);
-  stroke-width: 5;
+  stroke: rgb(255 255 255 / 0.1);
+  stroke-width: 6;
 }
 
 .water-ring-fill {
   fill: none;
   stroke: var(--i-accent);
-  stroke-width: 5;
+  stroke-width: 6;
   stroke-linecap: round;
-  transition: stroke-dashoffset 420ms var(--ease-out-quint);
+  stroke-dasharray: var(--water-circ);
+  stroke-dashoffset: calc(var(--water-circ) * (1 - var(--water-p, 0)));
 }
 
 .water-ring-label {
@@ -1675,9 +1768,15 @@
 .water-stats {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: 2px;
   min-width: 0;
   flex: 1;
+}
+
+.water-keys {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
 }
 
 .water-amount {
@@ -2319,35 +2418,17 @@
 
 /* ------------------------------------------------------------- widgets */
 
-/* The glance view, asymmetric on purpose: the session clock is the hero,
-   water and the next task are digest rows beside it. Hairlines group the
-   zones — no card boxes. Each zone is a button that opens its page. */
+/* The glance view, asymmetric on purpose. Left: the session clock as the
+   hero with water and the next task as digest rows beneath it. Right: the
+   date and the month, today lit. Hairlines group the zones — no card boxes.
+   Each zone is a button that opens its page. */
 .widgets-page {
   display: flex;
   align-items: stretch;
   gap: var(--space-3);
 }
 
-.widget-hero {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: flex-start;
-  gap: var(--space-1);
-  flex: none;
-  width: 152px;
-  padding: 0 var(--space-3);
-  border: 0;
-  border-right: 1px solid var(--hairline);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: default;
-  transition: background 140ms var(--ease-out-quint);
-}
-
-.widget-side {
+.widget-main {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -2355,12 +2436,37 @@
   min-width: 0;
 }
 
+/* The clock reads as a line, not a stack: time, state, then the round dots,
+   so water and the task fit under it without squeezing the hero. */
+.widget-hero {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  width: auto;
+  padding: 0 2px var(--space-2);
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: default;
+  transition: background 140ms var(--ease-out-quint);
+}
+
+.widget-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Tighter side padding than the page's 12px: the icon column lines up with
+   the clock above it, and the row keeps the width for its words. */
 .widget-row {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  padding: var(--space-2) var(--space-2);
+  padding: 6px var(--space-1);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -2404,6 +2510,7 @@
 .widget-rounds {
   display: flex;
   gap: 4px;
+  align-self: center;
 }
 
 .widget-round {
@@ -2462,6 +2569,74 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* The calendar zone: the date in one line, then the month as a fixed 6×7
+   grid so the page never reflows between months. Today is the only cell with
+   a fill — the active tab's white pill — so the eye lands on "now" without
+   spending the accent, which stays reserved for live state. */
+.widget-cal {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  width: 176px;
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--hairline);
+}
+
+.widget-cal-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+}
+
+.widget-cal-weekday {
+  color: var(--text-tertiary);
+}
+
+.widget-cal-date {
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.widget-month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  row-gap: 1px;
+}
+
+.widget-weekday {
+  display: grid;
+  place-items: center;
+  height: 11px;
+  font-size: 9px;
+  font-weight: var(--type-label-weight);
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+}
+
+.widget-day {
+  display: grid;
+  place-items: center;
+  height: 15px;
+  border-radius: 4px;
+  color: var(--text-secondary);
+  font-size: var(--type-label-size);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.widget-day[data-empty] {
+  visibility: hidden;
+}
+
+.widget-day[aria-current="date"] {
+  background: var(--i-text);
+  color: var(--i-fill);
+  font-weight: 600;
 }
 
 .widget-row-meta {

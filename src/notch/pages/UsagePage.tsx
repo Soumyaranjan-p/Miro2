@@ -78,12 +78,16 @@ export function UsagePage() {
     );
   }
 
-  const windows: WindowItem[] = active.flatMap((provider) =>
-    provider.windows.map((window) => ({
-      provider: PROVIDER_NAMES[provider.id] ?? provider.id,
-      window,
-    })),
-  );
+  // One line per tool: the question the page asks is which window is closest
+  // to its limit, so each provider contributes only its most-constrained
+  // window — Claude Code's "Current session" and "All models" collapse into a
+  // single Claude Code row instead of repeating the name.
+  const windows: WindowItem[] = active.map((provider) => ({
+    provider: PROVIDER_NAMES[provider.id] ?? provider.id,
+    window: provider.windows.reduce((best, window) =>
+      window.percent > best.percent ? window : best,
+    ),
+  }));
 
   const hero = windows.reduce((top, item) =>
     item.window.percent > top.window.percent ? item : top,

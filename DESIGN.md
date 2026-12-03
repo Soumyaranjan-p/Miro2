@@ -36,18 +36,21 @@ surface and its foreground; no second hue.
 Never tint secondary text with neutral gray that is unrelated to the
 foreground; derive it from `--paper`.
 
-## Type — Inter, one source of truth
+## Type — SF Pro, one source of truth
 
-**Inter** is the app's only family, bundled locally as a variable font
-(`src/assets/fonts/InterVariable.woff2`, OFL license ships beside it). No CDN,
-no second family; Segoe UI remains the Windows fallback chain. Sizes, weights,
+**SF Pro** is the app's only family. It is never bundled and never fetched
+from a CDN: Apple's licence does not allow redistribution, so the
+`--font-sans` / `--font-island` tokens name the installed family
+(`"SF Pro Display"`, `"SF Pro Text"`, `"SF Pro"`) and fall through to Segoe UI
+Variable on a machine that does not have it. No second family.
+Sizes, weights,
 leadings, and tracking exist once as `--type-*` tokens in `tokens.css` and are
 consumed only through the `.t-*` classes — no component sets its own font
 values.
 
 | Step | Size | Weight | Leading | Tracking | Use |
 |---|---|---|---|---|---|
-| Display | 19px | 600 | 1.05 | -0.02em | timer, water amount |
+| Display | 19px | 600 | 1.05 | -0.02em | timer, water amount, usage percent |
 | Title | 15px | 600 | 1.2 | -0.015em | track title, glance percentages |
 | Body | 12px | 450 | 1.35 | 0 | artist, rows, state copy |
 | Label | 10px | 560 | 1.2 | 0.01em | meta, clock, buttons, captions |
@@ -72,6 +75,16 @@ the clock gutter is 44px. No ad-hoc pixel gaps.
 - Depth comes from a rim and offset shadow on the raised layer; no hard offset
   blocks, no colored glow except the live-state dot.
 
+## Rings — water and the timer
+
+Water and Focus each lead with one ring: 68px / 6px stroke for intake, 96px /
+5px stroke for the countdown, round caps, the number at the centre (percent in
+the Title step, time in the Display step, tabular). The water arc is a spring
+value, so a pour that lands mid-sweep continues from where the arc is; the
+timer arc is painted from the clock itself with a 250 ms linear ease, because a
+spring would fight a countdown. The goal is set in a card (raised fill, 14px
+radius, inset hairline) that never shares the page with the ring.
+
 ## Icons
 
 `lucide-react` only, at 13px in tabs and 14px in content, stroke width 1.8,
@@ -87,6 +100,16 @@ sweep across the rail does not strobe) and instantly on keyboard focus. Tab
 hit areas are 44px wide and fill the 22px rail; the notch's fixed 420×150
 window caps the vertical hit area at the rail height. Hover styling sits
 behind `@media (hover: hover)`.
+
+## Widgets — the glance page
+
+Two zones, divided by a hairline. Left: the session clock as a line (time ·
+state · round dots) with water and the next task as digest rows beneath. Right:
+the date (`Wed 2 Dec`, en-GB like the header) and the month as a fixed 6×7
+grid, always six rows so the page never reflows between months. Today is the
+only filled cell — the active tab's white pill, not the accent, which stays
+reserved for live state. The month is a calendar, not an agenda: it needs no
+provider, so it is true on every machine.
 
 ## Transient states — overlays, never sections
 

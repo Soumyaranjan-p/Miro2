@@ -457,12 +457,12 @@ fn read_current_state(
 
     let title = text(properties.Title());
     let artist = text(properties.Artist());
-    let position = millis(timeline.Position());
     let end = millis(timeline.EndTime());
     let playing = matches!(
         session.GetPlaybackInfo().and_then(|info| info.PlaybackStatus()),
         Ok(PlaybackStatus::Playing)
     );
+    let position = live_position_ms(timeline, playing, end);
 
     let session_id = text(session.SourceAppUserModelId());
     let artwork_key = format!("{session_id}|{title}|{artist}");
@@ -473,7 +473,7 @@ fn read_current_state(
         artist,
         album: non_empty(text(properties.AlbumTitle())),
         duration_ms: end,
-        position_ms: position.min(end),
+        position_ms: position,
         playing,
         artwork_url: artwork_for(&properties, &artwork_key, artwork),
     }
@@ -575,6 +575,58 @@ fn millis(value: windows::core::Result<windows::Foundation::TimeSpan>) -> u64 {
         .unwrap_or(0)
         .div_euclid(10_000)
         .max(0) as u64
+}
+
+/// 100-ns ticks since 1601-01-01 UTC, the same epoch
+/// `windows::Foundation::DateTime` uses.
+fn now_ticks_1601() -> i64 {
+    const UNIX_EPOCH_TO_1601_SECS: i64 = 11_644_473_600;
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| {
+            (elapsed.as_secs() as i64 + UNIX_EPOCH_TO_1601_SECS) * 10_000_000
+                + i64::from(elapsed.subsec_nanos()) / 100
+        })
+        .unwrap_or(0)
+}
+
+/// The live playback position.
+///
+/// SMTC's timeline is a *snapshot*: `Position` is accurate as of
+/// `LastUpdatedTime`, not "now". Chromium-based players (Brave, Chrome, Edge)
+/// publish it once and then go quiet while the audio keeps rolling, so reading
+/// `Position` directly makes the timeline freeze mid-song and the lyrics never
+/// advance. While playing, add the wall-clock time since the last update and
+/// clamp to the track end.
+fn live_position_ms(
+    timeline: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionTimelineProperties,
+    playing: bool,
+    end: u64,
+) -> u64 {
+    let raw = millis(timeline.Position());
+
+    let at = if playing {
+        match timeline.LastUpdatedTime() {
+            Ok(last) if last.UniversalTime > 0 => {
+                let elapsed = now_ticks_1601() - last.UniversalTime;
+                if elapsed > 0 {
+                    raw.saturating_add((elapsed / 10_000) as u64)
+                } else {
+                    raw
+                }
+            }
+            _ => raw,
+        }
+    } else {
+        raw
+    };
+
+    // An unknown duration must not pin the position to zero.
+    if end > 0 {
+        at.min(end)
+    } else {
+        at
+    }
 }
 
 #[cfg(test)]

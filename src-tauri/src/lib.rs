@@ -94,13 +94,13 @@ pub fn run() {
             // Ctrl+Alt+N — the escape hatch: fully hide or bring back the
             // notch, whatever state the machine is in.
             app.global_shortcut().on_shortcut(
-                "ctrl+alt+n".parse::<Shortcut>()?,
+                "ctrl+alt+shift+n".parse::<Shortcut>()?,
                 |app, _shortcut, event| {
                     if event.state() == ShortcutState::Pressed {
                         let runtime = app.state::<app::notch::NotchRuntime>();
                         let disabled = runtime.toggle_disabled();
                         eprintln!(
-                            "[hotkey] notch {} (ctrl+alt+n)",
+                            "[hotkey] notch {} (ctrl+alt+shift+n)",
                             if disabled { "off" } else { "on" }
                         );
                     }

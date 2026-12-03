@@ -10,18 +10,13 @@
  * Motion itself lives in src/motion/spring.ts, not in CSS transitions.
  */
 
-/* Inter, bundled locally (OFL); no CDN anywhere in the app. */
-@font-face {
-  font-family: "Inter";
-  src: url("../assets/fonts/InterVariable.woff2") format("woff2-variations");
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-}
-
+/* SF Pro is Apple-licensed and is never bundled or fetched from a CDN: the
+   stack names the installed family and falls back to Segoe UI where the OS
+   does not have it. No second family anywhere in the app. */
 @theme {
   /* §15 — one family everywhere; Segoe stays as the Windows fallback. */
-  --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI Variable",
+  --font-sans: "SF Pro Display", "SF Pro Text", "SF Pro", -apple-system,
+    BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI Variable",
     "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
 
@@ -31,7 +26,7 @@
   --ease-linear: linear;
 
   /* ── Island tokens ── the notch's own world, per the Dynamic Island spec.
-     Pure black shell, one green, quiet grays; SF Pro / Segoe per spec. */
+     Pure black shell, one green, quiet grays; SF Pro everywhere. */
   --i-fill: #000000;
   --i-surface: #1c1c1e;
   --i-dim: #8e8e93;
@@ -60,7 +55,8 @@
   --i-stagger: 50ms;
   --i-page-duration: 300ms;
   --i-row-gap: 10px;
-  --font-island: "SF Pro Text", "Segoe UI Variable Text", "Segoe UI Variable",
+  --font-island: "SF Pro Display", "SF Pro Text", "SF Pro", -apple-system,
+    BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI Variable",
     "Segoe UI", system-ui, sans-serif;
 }
 
