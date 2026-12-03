@@ -17,6 +17,7 @@ const USAGE_PROVIDERS: Array<{ id: string; name: string }> = [
   { id: "opencode", name: "OpenCode" },
   { id: "claude", name: "Claude Code" },
   { id: "codex", name: "Codex" },
+  { id: "devin", name: "Devin" },
 ];
 
 /** Auto-hide speeds for the collapsed → sliver sink, in ms. */

@@ -18,7 +18,8 @@
   --font-sans: "SF Pro Display", "SF Pro Text", "SF Pro", -apple-system,
     BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI Variable",
     "Segoe UI", system-ui, sans-serif;
-  --font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", ui-monospace,
+    monospace;
 
   /* §3/§4 — motion curves live here once, not inline in ten places. */
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
@@ -55,6 +56,20 @@
   --i-stagger: 50ms;
   --i-page-duration: 300ms;
   --i-row-gap: 10px;
+
+  /* Water tab — the one surface allowed a second hue (DESIGN.md: water is a
+     state colour). Glass outlines stay translucent so empty glasses read as
+     etched, not filled. */
+  --color-water: #a9c8de;
+  --color-water-glass: rgb(169 200 222 / 0.35);
+  --color-water-glass-hover: #47596a;
+  --color-now: #ff9f0a;
+
+  /* AI usage — sand is the usage hue (a tank, not a state); the amber only
+     marks a tank that is nearly dry, under 20% left. */
+  --color-ai: #e4d6b8;
+  --color-ai-low: rgb(228 214 184 / 0.16);
+  --color-ai-alert: var(--color-now);
   --font-island: "SF Pro Display", "SF Pro Text", "SF Pro", -apple-system,
     BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI Variable",
     "Segoe UI", system-ui, sans-serif;

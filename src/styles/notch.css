@@ -1676,15 +1676,9 @@
 }
 
 /* Water. Two faces: until a goal is saved the page is the prompt, set as a
-   quiet card in the middle of the notch; after, a ring carries today against
-   the goal, the quick pours sit on one row, and the pencil reopens the card
-   in place. */
-.water-page {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: var(--space-3);
-}
+   quiet card in the middle of the notch; after, WaterTab carries the glasses
+   grid, the day strip and the pour controls, and the pencil reopens the
+   card in place. */
 
 /* §12 — the prompt is one raised layer on the island, not a bare row: the
    ring and card never share the page, so the goal reads as its own moment. */
@@ -1714,83 +1708,6 @@
 }
 
 .water-prompt-hint {
-  color: var(--text-tertiary);
-}
-
-.water-main {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-/* The ring: one track, one arc, round caps — 68px so the percent reads from
-   across a desk. The dash length is set inline from the component's radius;
-   the arc itself is a spring value (WaterPage), so a pour that lands mid-sweep
-   carries on from where the arc is instead of jumping to the new number. */
-.water-ring {
-  --water-p: 0;
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 68px;
-  height: 68px;
-  flex: none;
-}
-
-.water-ring svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  transform: rotate(-90deg);
-}
-
-.water-ring-track {
-  fill: none;
-  stroke: rgb(255 255 255 / 0.1);
-  stroke-width: 6;
-}
-
-.water-ring-fill {
-  fill: none;
-  stroke: var(--i-accent);
-  stroke-width: 6;
-  stroke-linecap: round;
-  stroke-dasharray: var(--water-circ);
-  stroke-dashoffset: calc(var(--water-circ) * (1 - var(--water-p, 0)));
-}
-
-.water-ring-label {
-  position: relative;
-  color: var(--i-text);
-}
-
-.water-stats {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
-}
-
-.water-keys {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.water-amount {
-  white-space: nowrap;
-}
-
-.water-unit {
-  font-size: var(--type-body-size);
-  font-weight: var(--type-body-weight);
-  letter-spacing: var(--type-body-tracking);
-  color: var(--text-tertiary);
-}
-
-.water-caption {
   color: var(--text-tertiary);
 }
 
@@ -1830,17 +1747,6 @@
 
 .water-icon-button:disabled {
   opacity: 0.35;
-}
-
-.water-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.water-custom {
-  width: auto;
 }
 
 /* -------------------------------------------------------------- shelf */
@@ -2268,152 +2174,305 @@
 
 /* -------------------------------------------------------------- usage */
 
-/* The glance question is "which window is closest to its limit", so the
-   most-constrained window leads as the hero — full-size percent, thick bar,
-   its reset — and the rest sit beneath as quiet context rows sorted by the
-   same concern. No provider detected means a short empty state, not an
-   empty frame. */
+/* Fuel, not a progress bar: an agent's allowance is a tank that drains, so
+   the tab reads like a car's gauge — E to F, ticks, a needle — and asks the
+   one question worth a glance: which tank is emptiest. Sand is the usage hue
+   (--color-ai); amber appears only under 20% left.
+
+   The notch is a hard 400×210 and this page is 368×146, so nothing here is
+   allowed to overflow: the two columns never fold (a 480px breakpoint would
+   fire forever at 400px), dials fill whatever their column and row leave,
+   and the type scales from the page's own inline size (cqw). */
 .usage-page {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  align-items: stretch;
+  gap: 14px;
+  padding: 6px 16px 8px;
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+.usage-lead {
   display: flex;
   flex-direction: column;
-  justify-content: safe center;
-  gap: var(--space-1);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.usage-hero {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding-bottom: var(--space-2);
-  border-bottom: 1px solid var(--hairline);
-}
-
-.usage-hero-head {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
+  align-items: center;
+  gap: 3px;
   min-width: 0;
-}
-
-.usage-hero-name {
-  display: flex;
-  align-items: baseline;
-  min-width: 0;
-  flex: 1;
-  color: var(--text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.usage-hero-name .usage-provider {
-  color: var(--text-primary);
-  flex: none;
-}
-
-.usage-window {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.usage-hero-name .usage-window::before {
-  content: "·";
-  margin: 0 var(--space-1);
-  color: var(--text-tertiary);
-}
-
-.usage-hero-pct {
-  flex: none;
-  color: var(--text-primary);
-}
-
-.usage-hero-bar {
-  height: 5px;
-  border-radius: 2.5px;
-  background: rgb(var(--paper) / 0.12);
-  overflow: hidden;
-}
-
-.usage-hero-fill {
-  display: block;
-  width: 100%;
+  min-height: 0;
   height: 100%;
-  border-radius: 2.5px;
-  background: rgb(var(--accent));
-  /* §11 — the fill glides on the compositor when the 60 s sample lands. */
-  transform: scaleX(var(--p, 1));
-  transform-origin: 0 50%;
-  transition: transform 500ms var(--ease-out-quint);
+  padding-right: 14px;
+  border-right: 1px solid var(--hairline);
 }
 
-.usage-hero-reset {
+/* The dial takes every pixel the warning line and the readout do not. */
+.usage-dial {
+  display: grid;
+  flex: 1 1 0;
+  place-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The warning keeps its own line whether or not it is lit, so a tank running
+   dry never reflows the page — it only fades in. */
+.usage-lead-flag {
   flex: none;
-  color: var(--text-tertiary);
+  color: var(--color-ai-alert);
+  font-size: 9px;
+  font-size: clamp(8px, 2.7cqw, 10px);
+  font-weight: 650;
+  line-height: 11px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 200ms var(--ease-linear);
+}
+
+.usage-lead[data-low] .usage-lead-flag {
+  opacity: 1;
+}
+
+.usage-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Rows share the height instead of stacking past it: two agents or five,
+     the dials shrink rather than scroll. */
+  grid-auto-rows: minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.usage-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Past three small tanks a dial grid stops being readable — the arc becomes a
+   speck — so the column switches to a ranked list: the same gauge reduced to
+   its arc, then name and number. Rows take 22px each, five of them for the
+   six agents the notch can ever show. */
+.usage-list {
+  display: grid;
+  /* Five rows is the most this column can hold (six agents, the lead is one
+     of them), so 22px rows fit with room to spare: 5 × 22 = 110 of the
+     column's 132. A shorter list centres instead of stretching its rows. */
+  grid-auto-rows: minmax(0, 22px);
+  align-content: center;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .usage-row {
-  display: grid;
-  grid-template-columns: 124px minmax(0, 1fr) 34px;
-  gap: var(--space-2);
-  align-items: center;
-  height: 14px;
-}
-
-.usage-row-label {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  gap: 7px;
+  min-height: 0;
+  padding: 0 2px;
+}
+
+.usage-row-name {
+  flex: 1;
   min-width: 0;
-  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
-  overflow: hidden;
+  font-size: clamp(9px, 3.1cqw, 11px);
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
-.usage-row-label .usage-provider {
+.usage-row-value {
   flex: none;
+  font-size: clamp(9.5px, 3.2cqw, 11.5px);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
 }
 
-.usage-row-label .usage-window::before {
-  content: "·";
-  margin: 0 var(--space-1);
-  color: var(--text-tertiary);
-}
-
-.usage-row-bar {
-  height: 4px;
-  border-radius: 2px;
-  background: rgb(var(--paper) / 0.08);
-  overflow: hidden;
-}
-
-.usage-row-fill {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: 2px;
-  background: rgb(var(--paper) / 0.25);
-  transform: scaleX(var(--p, 1));
-  transform-origin: 0 50%;
-  transition: transform 500ms var(--ease-out-quint);
+.usage-row-value[data-low] {
+  color: var(--color-ai-alert);
 }
 
 .usage-row-pct {
-  text-align: right;
+  margin-left: 1px;
+  font-size: 0.8em;
+  font-weight: 600;
+}
+
+/* ---------- the dial ---------- */
+
+/* No fixed dial sizes: the SVG fills its cell and letterboxes inside the box
+   the layout gives it (preserveAspectRatio meet), so the same component is a
+   hero dial on one screen and a thumbnail on another. */
+.fuel {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 100%;
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.usage-dial .fuel {
+  height: 100%;
+}
+
+.fuel-track {
+  fill: none;
+  stroke: var(--color-ai-low);
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
+.fuel-value {
+  fill: none;
+  stroke: var(--color-ai);
+  stroke-width: 6;
+  stroke-linecap: round;
+  /* The one place a CSS transition is right: an arc sweeping to a new level
+     is an interpolation, not a spring — nothing is being thrown or grabbed. */
+  transition:
+    stroke-dashoffset 800ms cubic-bezier(0.3, 0.7, 0.2, 1),
+    stroke 240ms var(--ease-linear);
+}
+
+.fuel[data-low] .fuel-value {
+  stroke: var(--color-ai-alert);
+}
+
+.fuel-tick {
+  stroke: var(--text-tertiary);
+  stroke-width: 1;
+  stroke-linecap: round;
+}
+
+.fuel-turn {
+  transform-box: view-box;
+  transform-origin: 60px 60px;
+  transition: transform 800ms cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+.fuel-needle {
+  stroke: var(--text-primary);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  /* Hairline stays a hairline when the small dial is scaled down. */
+  vector-effect: non-scaling-stroke;
+}
+
+.fuel-hub {
+  fill: var(--text-primary);
+}
+
+.fuel-corner {
+  fill: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.fuel[data-size="sm"] .fuel-corner {
+  font-size: 16px;
+}
+
+/* The list row's arc: 20px wide, no needle, no ticks, no E/F. */
+.fuel[data-size="micro"] {
+  flex: none;
+  width: 20px;
+  height: 12px;
+}
+
+/* ---------- readout ---------- */
+
+.fuel-read {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.fuel-figure {
+  white-space: nowrap;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.fuel-read[data-size="lg"] .fuel-figure {
+  font-size: 24px;
+  font-size: clamp(18px, 6.6cqw, 26px);
+  line-height: 1;
+}
+
+.fuel-read[data-size="sm"] .fuel-figure {
+  font-size: 13px;
+  font-size: clamp(11px, 3.9cqw, 14px);
+  line-height: 1;
+}
+
+.fuel-pct {
+  margin-left: 1px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.fuel-read[data-size="lg"] .fuel-pct {
+  font-size: 11px;
+  font-size: clamp(9px, 3.2cqw, 12px);
+}
+
+.fuel-read[data-size="sm"] .fuel-pct {
+  font-size: 8px;
+  font-size: clamp(7px, 2.4cqw, 9px);
+}
+
+.fuel-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.fuel-read[data-size="lg"] .fuel-name {
+  margin-top: 2px;
+  font-size: 11.5px;
+  font-size: clamp(10px, 3.4cqw, 12.5px);
+  color: var(--text-primary);
+}
+
+.fuel-read[data-size="sm"] .fuel-name {
+  margin-top: 1px;
+  font-size: 10.5px;
+  font-size: clamp(9px, 3.1cqw, 11px);
   color: var(--text-secondary);
 }
 
-.usage-hero[data-critical] .usage-hero-pct,
-.usage-row[data-critical] .usage-row-pct {
-  color: rgb(var(--danger));
+.fuel-eta {
+  margin-top: 1px;
+  font-size: 10.5px;
+  font-size: clamp(9.5px, 3.1cqw, 11.5px);
+  color: var(--text-tertiary);
+  white-space: nowrap;
 }
 
-.usage-hero[data-critical] .usage-hero-fill {
-  background: rgb(var(--danger));
-}
-
-.usage-row[data-critical] .usage-row-fill {
-  background: rgb(var(--danger));
+.fuel-eta[data-low] {
+  color: var(--color-ai-alert);
 }
 
 /* ------------------------------------------------------------- widgets */
@@ -3134,11 +3193,11 @@
   }
 
   .lyrics-track,
-  .water-ring-fill,
   .focus-bar,
   .scrubber-thumb,
   .scrubber-rail,
-  .usage-row-fill,
+  .fuel-value,
+  .fuel-turn,
   .stat-meter-fill,
   .music-view {
     transition-duration: 0.01ms;

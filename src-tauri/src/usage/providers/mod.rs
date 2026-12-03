@@ -4,6 +4,7 @@
 
 pub mod claude;
 pub mod codex;
+pub mod devin;
 pub mod opencode;
 pub mod zcode;
 
@@ -43,6 +44,7 @@ pub fn all() -> Vec<Box<dyn Provider>> {
     vec![
         Box::new(claude::Claude),
         Box::new(codex::Codex),
+        Box::new(devin::Devin),
         Box::new(opencode::Opencode),
         Box::new(zcode::Zcode),
     ]

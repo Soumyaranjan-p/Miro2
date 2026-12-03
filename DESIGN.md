@@ -111,6 +111,29 @@ only filled cell — the active tab's white pill, not the accent, which stays
 reserved for live state. The month is a calendar, not an agenda: it needs no
 provider, so it is true on every machine.
 
+## AI usage — fuel gauges
+
+An allowance is a tank, not a progress bar: it drains, so the page reads like
+a car's gauge. Each agent gets a semicircle dial — dim track, sand value arc,
+five ticks, a needle and hub, `E` and `F` in mono at the ends. Sand
+(`--color-ai`) is the usage hue; amber (`--color-ai-alert`) appears only below
+20% left, on the arc, the warning line and the reset note.
+
+Urgent first: the emptiest tank leads at full size in the left zone, the rest
+sit in a two-column grid of small dials behind a hairline. Nothing here has a
+fixed pixel width: the notch is a hard 400×210 and this page is 368×146, so
+the columns are `1.1fr 1fr` at every width (no breakpoint — a 480px rule
+would fire forever at 400px), each SVG fills its grid cell and letterboxes
+inside whatever box the layout gives it, and the type is a `clamp()` over the
+page's own `cqw`, so the number stays prominent while the name and reset note
+keep their line. A second row of small dials shrinks the dials instead of
+scrolling, and past three of them the column stops pretending to be a dial
+wall: the same gauges become a ranked list of 22px rows (arc, name, number),
+five of which fill the 132px column with room to spare. The "Running low" line keeps its own row whether or not it is lit,
+so nothing reflows. The arc and needle are the one place a CSS transition
+(800ms) replaces a spring: a new level is an interpolation of a value that is
+already settled, not something being thrown or grabbed.
+
 ## Transient states — overlays, never sections
 
 Charging and Bluetooth headphones connect/disconnect play a short card inside
