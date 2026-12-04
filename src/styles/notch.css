@@ -262,7 +262,7 @@
   background: var(--i-track);
 }
 
-/* ── battery ring: green arc, white bolt while charging ── */
+/* ── battery ring: white arc at rest; green arc and bolt while charging ── */
 
 .island-ring {
   position: relative;
@@ -286,10 +286,14 @@
 
 .island-ring-fill {
   fill: none;
-  stroke: var(--i-accent);
+  stroke: var(--i-text);
   stroke-width: var(--i-ring-stroke);
   stroke-linecap: round;
-  transition: stroke-dashoffset 600ms ease-out;
+  transition: stroke-dashoffset 600ms ease-out, stroke 200ms ease-out;
+}
+
+.island-ring[data-charging="true"] .island-ring-fill {
+  stroke: var(--i-accent);
 }
 
 .island-bolt {
@@ -2657,10 +2661,11 @@
 
 /* ------------------------------------------------------------- widgets */
 
-/* The glance view: a 2×2 grid of cards on the shell's full 190px — the header
-   stands down on this page so four cards fit without scrolling. The grid is
-   the only sized thing: 12px side inset, a 6px gutter, and every card clips
-   its own content, so nothing can cross the window's width or height. */
+/* The glance view: three cards on the shell's full 190px — the header stands
+   down on this page so the grid fits without scrolling. The calendar is the
+   left column alone; water and the system meters stack on the right. The grid
+   is the only sized thing: 12px side inset, a 6px gutter, and every card
+   clips its own content, so nothing can cross the window's width or height. */
 
 .notch-root .island-expanded[data-page="widgets"] .island-header {
   display: none;
@@ -2687,8 +2692,24 @@
   min-height: 0;
   padding: 5px 8px 6px;
   border-radius: 12px;
-  background: #141416;
   overflow: hidden;
+}
+
+/* Explicit placement: the calendar takes both rows of column one; the right
+   column splits into water over system, one row each. */
+.widget-calendar {
+  grid-column: 1;
+  grid-row: 1 / 3;
+}
+
+.widget-water {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.widget-system {
+  grid-column: 2;
+  grid-row: 2;
 }
 
 .widget-head {
@@ -2782,81 +2803,6 @@
   color: rgb(var(--danger));
 }
 
-/* ── focus: a ring with the clock inside, then the round and the one action ── */
-
-.widget-focus-body {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex: 1;
-  min-height: 0;
-}
-
-.widget-ring {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  flex: none;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: conic-gradient(
-    from -90deg,
-    rgb(var(--paper) / 0.9) calc(var(--ring-p, 1) * 360deg),
-    rgb(var(--paper) / 0.1) 0
-  );
-  color: var(--i-text);
-  transition: opacity 140ms var(--ease-out-quint);
-}
-
-/* The hole is the card's own fill, so the ring reads as one stroke. */
-.widget-ring::after {
-  content: "";
-  position: absolute;
-  inset: 2px;
-  border-radius: 50%;
-  background: #141416;
-}
-
-.widget-ring-time {
-  position: relative;
-  z-index: 1;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-}
-
-.widget-focus-side {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.widget-sessions {
-  color: var(--text-tertiary);
-  font-size: 9px;
-  font-weight: 500;
-  line-height: 1.1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.notch-root .widgets-page .widget-start {
-  height: 20px;
-  min-height: 20px;
-  padding: 0 8px;
-  border-radius: 6px;
-  font-size: 9px;
-  font-weight: 600;
-  align-self: flex-start;
-  box-shadow: none;
-}
-
 /* ── water: the day's litres over its goal ── */
 
 .widget-water-body {
@@ -2909,13 +2855,11 @@
 }
 
 @media (hover: hover) {
-  .widget-ring:hover,
   .widget-water-body:hover {
     opacity: 0.78;
   }
 }
 
-.widget-ring:active,
 .widget-water-body:active {
   opacity: 0.55;
 }

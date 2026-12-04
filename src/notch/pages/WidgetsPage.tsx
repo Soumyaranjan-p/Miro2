@@ -1,8 +1,7 @@
 import type { CSSProperties } from "react";
 
-import { focusRemaining, useModel } from "../../app/model";
-import { formatDuration, formatLiters } from "../../app/format";
-import { Button } from "../../stageshow-kit/controls/Button";
+import { useModel } from "../../app/model";
+import { formatLiters } from "../../app/format";
 
 const GB = 1_000_000_000;
 
@@ -15,49 +14,15 @@ const WEEK_LEADS = ["M", "T", "W", "T", "F", "S", "S"];
 const pct = (ratio: number) => `${Math.round(Math.min(1, Math.max(0, ratio)) * 100)}%`;
 
 /**
- * Widgets is the glance view: four cards in the shell's full 190px — the
- * calendar, the machine's three meters (CPU, memory, disk), the focus ring and
- * water. The header stands down on this page so the grid gets every pixel;
- * each card clips its own content, so nothing crosses the window's width or
- * height. Cards that have a page open it; the focus card also starts a round.
+ * Widgets is the glance view: three cards in the shell's full 190px — the
+ * calendar fills the left column on its own, with water over the machine's
+ * three meters (CPU, memory, disk) on the right. The header stands down on
+ * this page so the grid gets every pixel; each card clips its own content, so
+ * nothing crosses the window's width or height. Cards that have a page open it.
  */
 export function WidgetsPage() {
-  const {
-    snapshot,
-    system,
-    now,
-    clock,
-    setPage,
-    startFocus,
-    pauseFocus,
-    resumeFocus,
-  } = useModel();
-  const focus = snapshot.focus;
+  const { snapshot, system, clock, setPage } = useModel();
   const water = snapshot.water;
-  void now; // the model's countdown beat re-renders this while a session runs
-
-  const running = focus.running;
-  const paused = !running && focus.pausedMs > 0;
-  const active = running || paused;
-  const remaining = focusRemaining(focus);
-
-  const shown = active
-    ? formatDuration(remaining)
-    : formatDuration(focus.minutes * 60_000);
-  const ring = active
-    ? Math.min(1, Math.max(0, remaining / Math.max(1, focus.totalMs)))
-    : 1;
-
-  const status = running ? "Focusing" : paused ? "Paused" : "Ready";
-  const sessions = active
-    ? `${focus.round} of ${focus.roundsTotal} sessions`
-    : `${focus.completedToday} session${focus.completedToday === 1 ? "" : "s"} today`;
-
-  const primary = running
-    ? { label: "Pause", act: pauseFocus }
-    : paused
-      ? { label: "Resume", act: resumeFocus }
-      : { label: `Start ${focus.minutes} min`, act: () => startFocus(focus.minutes) };
 
   const ramRatio = system
     ? system.ramUsedBytes / Math.max(1, system.ramTotalBytes)
@@ -86,6 +51,32 @@ export function WidgetsPage() {
           note={yearFmt.format(clock)}
         />
         <MonthGrid date={clock} />
+      </section>
+
+      <section className="widget-card widget-water" aria-label="Water">
+        <WidgetHead
+          title="Water"
+          note={
+            water.goalMl !== null ? `${formatLiters(water.goalMl)} L` : "No goal"
+          }
+        />
+        <button
+          type="button"
+          className="widget-water-body"
+          onClick={() => setPage("water")}
+          aria-label="Open Water"
+        >
+          <span className="widget-water-value">
+            {formatLiters(water.todayMl)}
+            <span className="widget-water-unit"> L</span>
+          </span>
+          <span className="widget-water-rail" aria-hidden="true">
+            <i
+              className="widget-water-fill"
+              style={{ "--p": waterRatio.toFixed(4) } as CSSProperties}
+            />
+          </span>
+        </button>
       </section>
 
       <section className="widget-card widget-system" aria-label="System">
@@ -124,58 +115,6 @@ export function WidgetsPage() {
             }
           />
         </div>
-      </section>
-
-      <section className="widget-card widget-focus" aria-label="Focus">
-        <WidgetHead title="Focus" note={status} />
-        <div className="widget-focus-body">
-          <button
-            type="button"
-            className="widget-ring"
-            style={{ "--ring-p": ring.toFixed(4) } as CSSProperties}
-            onClick={() => setPage("focus")}
-            aria-label="Open Focus"
-          >
-            <span className="widget-ring-time">{shown}</span>
-          </button>
-          <div className="widget-focus-side">
-            <span className="widget-sessions">{sessions}</span>
-            <Button
-              variant="primary"
-              size="small"
-              className="widget-start"
-              onClick={primary.act}
-            >
-              {primary.label}
-            </Button>
-          </div>
-        </div>
-      </section>
-
-      <section className="widget-card widget-water" aria-label="Water">
-        <WidgetHead
-          title="Water"
-          note={
-            water.goalMl !== null ? `${formatLiters(water.goalMl)} L` : "No goal"
-          }
-        />
-        <button
-          type="button"
-          className="widget-water-body"
-          onClick={() => setPage("water")}
-          aria-label="Open Water"
-        >
-          <span className="widget-water-value">
-            {formatLiters(water.todayMl)}
-            <span className="widget-water-unit"> L</span>
-          </span>
-          <span className="widget-water-rail" aria-hidden="true">
-            <i
-              className="widget-water-fill"
-              style={{ "--p": waterRatio.toFixed(4) } as CSSProperties}
-            />
-          </span>
-        </button>
       </section>
     </div>
   );

@@ -230,7 +230,11 @@ function BatteryRing() {
   const offset = circumference * (1 - clamp01((percent ?? 0) / 100));
 
   return (
-    <div className="island-ring" aria-hidden="true">
+    <div
+      className="island-ring"
+      data-charging={charging ? "true" : undefined}
+      aria-hidden="true"
+    >
       <svg viewBox="0 0 18 18">
         <circle cx="9" cy="9" r={radius} className="island-ring-track" />
         <circle
