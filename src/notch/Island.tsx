@@ -124,6 +124,9 @@ export function Island() {
     clock.getMinutes(),
   ).padStart(2, "0")}`;
   const date = dateFmt.format(clock).replace(", ", " ");
+  /* The page the strip is actually showing: swipes move the strip locally,
+     so the shell's chrome has to follow the strip, not the stored page. */
+  const activePage = pages[pageIndex] ?? page;
 
   return (
     <>
@@ -136,7 +139,7 @@ export function Island() {
         <Visualizer playing={playing} />
       </div>
 
-      <div className="island-expanded">
+      <div className="island-expanded" data-page={activePage}>
         <header className="island-header island-row" style={{ "--row": 0 } as CSSProperties}>
           <div className="island-header-left">
             <BatteryRing />

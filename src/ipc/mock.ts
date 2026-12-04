@@ -146,7 +146,6 @@ export function createMockSnapshot(): AppSnapshot {
         "water",
         "shelf",
         "todo",
-        "system",
         "settings",
       ],
       pagesHidden: [],

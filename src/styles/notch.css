@@ -121,15 +121,15 @@
 }
 
 /* The island box: two spring values own it — --r rises the notch out of the
-   sliver (4px → 38px), --e expands it to the full island (38px → 210px).
+   sliver (4px → 38px), --e expands it to the full island (38px → 190px).
    Width, height and the bottom radius derive from both, so every transition
    is one continuous animation growing downward from the top edge, and
    interruption is automatic. Pure black fill; flat top; only the bottom
    corners round. */
 .notch-shell {
   position: relative;
-  width: calc(160px + 240px * var(--e, 0));
-  height: calc(4px + 34px * var(--r, 0) + 172px * var(--e, 0));
+  width: calc(160px + 260px * var(--e, 0));
+  height: calc(4px + 34px * var(--r, 0) + 152px * var(--e, 0));
   border-radius: 0 0
     calc(3px + 13px * var(--r, 0) + 27px * var(--e, 0))
     calc(3px + 13px * var(--r, 0) + 27px * var(--e, 0));
@@ -1502,126 +1502,159 @@
 
 /* -------------------------------------------------------------- focus */
 
-/* Ported from prototypes/focus-notch.html. Running: the session *is* the
-   ring — one 96px arc with the countdown inside it, caption and keys beside
-   — so the glance answer (how long is left, how far through) is one shape,
-   not a number and a bar competing for the same row. Idle: a segmented
-   length picker with a spring-driven thumb, a custom field, one Start key. */
+/* Deep work in a 420×190 window. The page owns the whole shell — the header
+   stands down on this page and the tab rail floats over the bottom inset —
+   so the layout is one fixed vertical stack: a 30px meta row, a center block
+   that absorbs every spare pixel, then a 34px control row. Nothing scrolls;
+   flex:1 on the center block is the only variable.
+
+   Palette is closed: one off-white, one gray, two near-blacks. No accent, no
+   ring, no gradient, no shadow — hover and press are opacity steps only. */
 .focus-page {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: var(--space-2);
-}
-
-.focus-idle {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.focus-run {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-/* The ring: one track, one arc, round caps. §11 — the arc is painted from
-   stroke-dashoffset (fill-rate, not layout), and the countdown redraws every
-   250 ms, so the ease matches that beat: a spring would fight a clock. */
-.focus-ring {
   position: relative;
-  display: grid;
-  place-items: center;
-  width: 96px;
-  height: 96px;
-  flex: none;
-}
-
-.focus-ring svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
   height: 100%;
-  transform: rotate(-90deg);
+  min-height: 0;
+  /* 6px of air on top; the bottom holds the floating tab rail's 22px plus
+     4px of clearance, so the control row never sits on the nav (or on the
+     shell's rounded safe corner). */
+  padding: 6px 0 26px;
+  overflow: hidden;
+  --focus-ink: #f5f5f6;
+  --focus-dim: #6f7078;
+  --focus-well: #141416;
+  --focus-selected: #1f1f23;
+  color: var(--focus-ink);
 }
 
-.focus-ring-track {
-  fill: none;
-  stroke: rgb(255 255 255 / 0.1);
-  stroke-width: 5;
+/* ── top row: date and clock, 30px, left aligned ── */
+
+.focus-top {
+  flex: none;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
 }
 
-.focus-ring-fill {
-  fill: none;
-  stroke: var(--i-accent);
-  stroke-width: 5;
-  stroke-linecap: round;
-  transition: stroke-dashoffset 250ms linear;
+.focus-date {
+  color: var(--focus-dim);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
 }
 
-.focus-ring[data-paused="true"] .focus-ring-fill {
-  stroke: rgb(255 255 255 / 0.34);
+.focus-clock {
+  color: var(--focus-ink);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-/* The one number that matters on this page: Display step, tabular. */
-.focus-ring-time {
-  position: relative;
-  color: var(--i-text);
-}
+/* ── center: the one number, and the state under it ── */
 
-.focus-run-side {
+/* flex:1 takes every pixel the two fixed rows do not, so the countdown is
+   optically centred in whatever is left instead of in a fixed band. */
+.focus-center {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.focus-countdown {
+  color: var(--focus-ink);
+  font-size: 46px;
+  font-weight: 200;
+  /* line-height 1 keeps the glyph box inside the flex block: the stack
+     (46 + 4 + 12 = 62) has to fit the 85px the two fixed rows leave in a
+     190px window. */
+  line-height: 1;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.focus-status {
+  color: var(--focus-dim);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+/* ── bottom row: the picker left, the session controls right ── */
+
+.focus-bottom {
+  flex: none;
+  height: 34px;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 12px;
+}
+
+.focus-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
   min-width: 0;
-}
-
-.focus-caption {
-  color: var(--i-text);
-}
-
-.focus-next {
-  color: var(--text-tertiary);
-}
-
-.focus-keys {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  margin-top: 2px;
-}
-
-/* Idle row 1: the segmented picker, the custom field pushed to the edge so
-   the two ways in never crowd each other. */
-.focus-picker {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.focus-custom {
-  width: auto;
-  margin-left: auto;
-}
-
-.focus-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
 }
 
 .focus-count {
-  margin-left: auto;
-  color: var(--text-tertiary);
+  color: var(--focus-dim);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  white-space: nowrap;
 }
 
-/* Segmented lengths: a pill track whose thumb is positioned by two springs
+/* The ↺ key: stop a running session, or put a fresh one back to 25. */
+.focus-reset {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--focus-well);
+  color: var(--focus-ink);
+  transition: opacity 140ms var(--ease-out-quint);
+}
+
+.focus-reset svg {
+  width: 14px;
+  height: 14px;
+}
+
+@media (hover: hover) {
+  .focus-reset:hover {
+    opacity: 0.7;
+  }
+}
+
+.focus-reset:active {
+  opacity: 0.5;
+}
+
+/* Segmented lengths: a #141416 track whose thumb is positioned by two springs
    (§3/§4, driven in FocusPage) rather than by a background swap, so a pick
-   mid-slide continues from where the thumb visibly is. */
+   mid-slide continues from where the thumb visibly is. The custom "min" field
+   is the fourth slot *inside* the track, so the control has nothing to its
+   right and always fits the 420px row. */
 .focus-segments {
   position: relative;
   display: flex;
@@ -1630,9 +1663,8 @@
   flex: none;
   height: 28px;
   padding: 3px;
-  border-radius: var(--radius-pill);
-  background: rgb(255 255 255 / 0.06);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.05);
+  border-radius: 11px;
+  background: var(--focus-well);
 }
 
 .focus-segment-thumb {
@@ -1641,9 +1673,8 @@
   left: 0;
   width: var(--seg-w, 0);
   height: 22px;
-  border-radius: var(--radius-pill);
-  background: rgb(255 255 255 / 0.14);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
+  border-radius: 8px;
+  background: var(--focus-selected);
   transform: translateX(var(--seg-x, 0));
   pointer-events: none;
 }
@@ -1651,28 +1682,177 @@
 .focus-segment {
   position: relative;
   z-index: 1;
-  min-width: 40px;
+  min-width: 32px;
   height: 22px;
-  padding: 0 10px;
+  padding: 0 6px;
   border: 0;
-  border-radius: var(--radius-pill);
+  border-radius: 8px;
   background: transparent;
-  color: var(--i-dim);
+  color: var(--focus-dim);
   font-size: var(--type-label-size);
   font-weight: var(--type-label-weight);
   letter-spacing: var(--type-label-tracking);
   font-variant-numeric: tabular-nums;
   transition:
     color 160ms var(--ease-out-quint),
-    transform 100ms var(--ease-out-quint);
+    opacity 120ms var(--ease-out-quint);
 }
 
 .focus-segment[data-active="true"] {
-  color: var(--i-text);
+  color: var(--focus-ink);
+}
+
+@media (hover: hover) {
+  .focus-segment:hover {
+    opacity: 0.72;
+  }
 }
 
 .focus-segment:active {
-  transform: scale(0.96);
+  opacity: 0.5;
+}
+
+/* Fourth slot: the same 22px well as its neighbours, holding a real input. */
+.focus-custom {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  flex: none;
+  width: 46px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 8px;
+  color: var(--focus-dim);
+  transition:
+    color 160ms var(--ease-out-quint),
+    background-color 160ms var(--ease-out-quint);
+}
+
+.focus-custom[data-active="true"],
+.focus-custom:focus-within {
+  color: var(--focus-ink);
+}
+
+.focus-custom:focus-within {
+  background: var(--focus-selected);
+}
+
+.focus-custom .ss-field {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+/* The kit's field skin paints a surface and an inset ring; inside the track
+   neither exists — the slot is flat and the thumb behind it does the work. */
+.focus-custom .ss-field__box,
+.focus-custom .ss-field[data-focused] .ss-field__box {
+  width: 100%;
+  height: 22px;
+  padding: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  color: inherit;
+  transition: none;
+}
+
+.focus-custom .miro-field-input {
+  padding: 0;
+  text-align: center;
+  color: var(--focus-ink);
+}
+
+.focus-custom .miro-field-input::placeholder {
+  color: var(--focus-dim);
+  opacity: 1;
+}
+
+/* ── the one filled action ── */
+
+.notch-root .focus-page .focus-start {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: var(--focus-ink);
+  color: #000;
+  box-shadow: none;
+  font-size: 10px;
+  font-weight: 600;
+  transition: opacity 140ms var(--ease-out-quint);
+}
+
+@media (hover: hover) {
+  .notch-root .focus-page .focus-start:hover {
+    background: var(--focus-ink);
+    opacity: 0.86;
+  }
+}
+
+.notch-root .focus-page .focus-start:active {
+  transform: none;
+  background: var(--focus-ink);
+  opacity: 0.7;
+}
+
+/* Keyboard focus stays off-white — the accent has no place on this page. */
+.notch-root .focus-page button:focus-visible,
+.notch-root .focus-page input:focus-visible {
+  outline: 2px solid var(--focus-ink);
+  outline-offset: 2px;
+}
+
+.notch-root .focus-page .focus-segment:focus-visible {
+  border-radius: 8px;
+}
+
+.notch-root .focus-page .focus-reset:focus-visible {
+  border-radius: 11px;
+}
+
+.notch-root .focus-page .focus-start:focus-visible {
+  border-radius: 11px;
+}
+
+/* The input wears its own ring rather than the kit's accent one. */
+.notch-root .focus-page .focus-custom:has(.miro-field-input:focus-visible) {
+  outline: 2px solid var(--focus-ink);
+  outline-offset: 2px;
+}
+
+/* ── the shell's chrome stands down for this page ──
+
+   The header gives the page its full 190px, and the tab rail floats over the
+   bottom so navigation is never lost. The page's 26px bottom padding is what
+   keeps the 3px session line clear of that rail (and of the shell's rounded
+   safe corner) instead of running through it. */
+.notch-root .island-expanded[data-page="focus"] .island-header {
+  display: none;
+}
+
+/* The page's own padding is the whole rhythm on this page: the shell's
+   4px/16px would eat into the 6px top and 12px side insets. */
+.notch-root .island-expanded[data-page="focus"] .island-page {
+  padding: 0;
+}
+
+.notch-root .island-expanded[data-page="focus"] .island-tabs {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+
+/* The rail floats over this page, so its keys take the page's off-white
+   focus ring too — the accent has no place here at all. */
+.notch-root .island-expanded[data-page="focus"] .island-tab:focus-visible {
+  outline: 2px solid #f5f5f6;
+  outline-offset: 2px;
 }
 
 /* Water. Two faces: until a goal is saved the page is the prompt, set as a
@@ -2477,201 +2657,284 @@
 
 /* ------------------------------------------------------------- widgets */
 
-/* The glance view, asymmetric on purpose. Left: the session clock as the
-   hero with water and the next task as digest rows beneath it. Right: the
-   date and the month, today lit. Hairlines group the zones — no card boxes.
-   Each zone is a button that opens its page. */
-.widgets-page {
-  display: flex;
-  align-items: stretch;
-  gap: var(--space-3);
+/* The glance view: a 2×2 grid of cards on the shell's full 190px — the header
+   stands down on this page so four cards fit without scrolling. The grid is
+   the only sized thing: 12px side inset, a 6px gutter, and every card clips
+   its own content, so nothing can cross the window's width or height. */
+
+.notch-root .island-expanded[data-page="widgets"] .island-header {
+  display: none;
 }
 
-.widget-main {
+.notch-root .island-expanded[data-page="widgets"] .island-page {
+  padding: 6px 12px 0;
+}
+
+.widgets-page {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.widget-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 5px 8px 6px;
+  border-radius: 12px;
+  background: #141416;
+  overflow: hidden;
+}
+
+.widget-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  height: 11px;
+  flex: none;
+  margin: 0 0 1px;
+}
+
+.widget-title {
+  color: var(--i-text);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.widget-note {
+  color: var(--text-tertiary);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── system: three meters, label · bar · percent ── */
+
+.widget-meters {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex: 1;
+  min-height: 0;
+}
+
+.widget-meter {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 28px;
+  gap: 6px;
+  align-items: center;
+  height: 13px;
+}
+
+.widget-meter-label,
+.widget-meter-value {
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.widget-meter-label {
+  color: var(--text-secondary);
+}
+
+.widget-meter-value {
+  color: var(--i-text);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.widget-meter-rail {
+  height: 3px;
+  border-radius: 2px;
+  background: rgb(var(--paper) / 0.09);
+  overflow: hidden;
+}
+
+.widget-meter-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  background: rgb(var(--paper) / 0.55);
+  transform: scaleX(var(--p, 0));
+  transform-origin: 0 50%;
+  transition: transform 900ms var(--ease-out-quint);
+}
+
+.widget-meter[data-critical] .widget-meter-fill {
+  background: rgb(var(--danger));
+}
+
+.widget-meter[data-critical] .widget-meter-value {
+  color: rgb(var(--danger));
+}
+
+/* ── focus: a ring with the clock inside, then the round and the one action ── */
+
+.widget-focus-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+}
+
+.widget-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    from -90deg,
+    rgb(var(--paper) / 0.9) calc(var(--ring-p, 1) * 360deg),
+    rgb(var(--paper) / 0.1) 0
+  );
+  color: var(--i-text);
+  transition: opacity 140ms var(--ease-out-quint);
+}
+
+/* The hole is the card's own fill, so the ring reads as one stroke. */
+.widget-ring::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  background: #141416;
+}
+
+.widget-ring-time {
+  position: relative;
+  z-index: 1;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.widget-focus-side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.widget-sessions {
+  color: var(--text-tertiary);
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.notch-root .widgets-page .widget-start {
+  height: 20px;
+  min-height: 20px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 9px;
+  font-weight: 600;
+  align-self: flex-start;
+  box-shadow: none;
+}
+
+/* ── water: the day's litres over its goal ── */
+
+.widget-water-body {
   display: flex;
   flex-direction: column;
   justify-content: center;
+  gap: 5px;
   flex: 1;
-  min-width: 0;
-}
-
-/* The clock reads as a line, not a stack: time, state, then the round dots,
-   so water and the task fit under it without squeezing the hero. */
-.widget-hero {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  width: auto;
-  padding: 0 2px var(--space-2);
+  min-height: 0;
+  padding: 0;
   border: 0;
-  border-bottom: 1px solid var(--hairline);
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
   background: transparent;
   color: inherit;
   text-align: left;
-  cursor: default;
-  transition: background 140ms var(--ease-out-quint);
+  transition: opacity 140ms var(--ease-out-quint);
 }
 
-.widget-rows {
-  display: flex;
-  flex-direction: column;
+.widget-water-value {
+  color: var(--i-text);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Tighter side padding than the page's 12px: the icon column lines up with
-   the clock above it, and the row keeps the width for its words. */
-.widget-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  padding: 6px var(--space-1);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: default;
-  transition:
-    background 140ms var(--ease-out-quint),
-    transform 100ms var(--ease-out-quint);
+.widget-water-unit {
+  color: var(--text-tertiary);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0;
 }
 
-.widget-row + .widget-row {
-  border-top: 1px solid var(--hairline);
+.widget-water-rail {
+  height: 3px;
+  border-radius: 2px;
+  background: rgb(var(--paper) / 0.09);
+  overflow: hidden;
+}
+
+.widget-water-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--color-water);
+  transform: scaleX(var(--p, 0));
+  transform-origin: 0 50%;
+  transition: transform 400ms var(--ease-out-quint);
 }
 
 @media (hover: hover) {
-  .widget-hero:hover,
-  .widget-row:hover {
-    background: rgb(var(--paper) / 0.05);
+  .widget-ring:hover,
+  .widget-water-body:hover {
+    opacity: 0.78;
   }
 }
 
-.widget-hero:active,
-.widget-row:active {
-  transform: scale(0.98);
+.widget-ring:active,
+.widget-water-body:active {
+  opacity: 0.55;
 }
 
-.widget-time {
-  color: var(--text-primary);
-}
-
-.widget-hero-sub {
-  color: var(--text-secondary);
-  max-width: 100%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Round dots carry the pomodoro state without another number. */
-.widget-rounds {
-  display: flex;
-  gap: 4px;
-  align-self: center;
-}
-
-.widget-round {
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-pill);
-  background: rgb(var(--paper) / 0.2);
-}
-
-.widget-round[data-done] {
-  background: rgb(var(--accent));
-}
-
-.widget-round[data-current] {
-  box-shadow: 0 0 0 2px rgb(var(--accent) / 0.3);
-}
-
-.widget-row-icon {
-  display: grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  flex: none;
-  color: var(--text-tertiary);
-}
-
-.widget-row-icon svg {
-  width: 14px;
-  height: 14px;
-}
-
-.widget-row-value {
-  color: var(--text-primary);
-  white-space: nowrap;
-}
-
-.widget-row-unit {
-  color: var(--text-tertiary);
-  font-size: var(--type-label-size);
-  font-weight: var(--type-label-weight);
-  letter-spacing: var(--type-label-tracking);
-}
-
-.widget-row-task {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  min-width: 0;
-  flex: 1;
-}
-
-.widget-task-text {
-  flex: 1;
-  min-width: 0;
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* The calendar zone: the date in one line, then the month as a fixed 6×7
-   grid so the page never reflows between months. Today is the only cell with
-   a fill — the active tab's white pill — so the eye lands on "now" without
-   spending the accent, which stays reserved for live state. */
-.widget-cal {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 6px;
-  flex: none;
-  width: 176px;
-  padding-left: var(--space-3);
-  border-left: 1px solid var(--hairline);
-}
-
-.widget-cal-head {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  margin: 0;
-}
-
-.widget-cal-weekday {
-  color: var(--text-tertiary);
-}
-
-.widget-cal-date {
-  color: var(--text-primary);
-  white-space: nowrap;
-}
+/* ── calendar: one month, always six rows, today the only filled cell ── */
 
 .widget-month {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  row-gap: 1px;
+  flex: 1;
+  min-height: 0;
+  align-content: space-between;
 }
 
 .widget-weekday {
   display: grid;
   place-items: center;
-  height: 11px;
-  font-size: 9px;
+  height: 7px;
+  font-size: 7px;
   font-weight: var(--type-label-weight);
   letter-spacing: 0.04em;
   color: var(--text-tertiary);
@@ -2680,11 +2943,12 @@
 .widget-day {
   display: grid;
   place-items: center;
-  height: 15px;
-  border-radius: 4px;
+  height: 8px;
+  border-radius: 2px;
   color: var(--text-secondary);
-  font-size: var(--type-label-size);
+  font-size: 8px;
   font-weight: 500;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2696,11 +2960,6 @@
   background: var(--i-text);
   color: var(--i-fill);
   font-weight: 600;
-}
-
-.widget-row-meta {
-  flex: none;
-  color: var(--text-tertiary);
 }
 
 /* -------------------------------------------------------------- system */
@@ -3193,7 +3452,6 @@
   }
 
   .lyrics-track,
-  .focus-bar,
   .scrubber-thumb,
   .scrubber-rail,
   .fuel-value,
@@ -3311,7 +3569,4 @@
     background: rgb(var(--paper));
   }
 
-  .focus-track {
-    background: rgb(var(--paper) / 0.3);
-  }
 }

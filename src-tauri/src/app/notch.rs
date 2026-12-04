@@ -20,8 +20,8 @@ const SLIVER_WIDTH: f64 = 160.0;
 const SLIVER_HEIGHT: f64 = 4.0;
 const COLLAPSED_WIDTH: f64 = 160.0;
 const COLLAPSED_HEIGHT: f64 = 38.0;
-const EXPANDED_WIDTH: f64 = 400.0;
-const EXPANDED_HEIGHT: f64 = 210.0;
+const EXPANDED_WIDTH: f64 = 420.0;
+const EXPANDED_HEIGHT: f64 = 190.0;
 const TICK_MS: u64 = 60;
 const SLOW_TICK_EVERY: u32 = 8;
 /// How often to look for a screenshot overlay. Faster than the fullscreen

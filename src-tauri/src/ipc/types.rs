@@ -171,7 +171,7 @@ pub struct AppSnapshot {
     pub volume: VolumeState,
 }
 
-const PAGES: [&str; 9] = [
+const PAGES: [&str; 8] = [
     "music",
     "widgets",
     "usage",
@@ -179,7 +179,6 @@ const PAGES: [&str; 9] = [
     "water",
     "shelf",
     "todo",
-    "system",
     "settings",
 ];
 

@@ -8,7 +8,6 @@ export const PAGE_IDS: PageId[] = [
   "water",
   "shelf",
   "todo",
-  "system",
   "settings",
 ];
 

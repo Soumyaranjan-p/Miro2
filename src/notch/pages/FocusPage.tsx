@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -6,37 +7,49 @@ import {
 } from "react";
 
 import { focusRemaining, useModel } from "../../app/model";
-import { formatDuration } from "../../app/format";
 import { springPresets } from "../../motion/spring";
 import { useVarSpring } from "../../motion/useSpring";
 import { Button } from "../../stageshow-kit/controls/Button";
 import { TextField } from "../../ui/kit";
-import { CheckIcon, PauseIcon, PlayIcon } from "../../ui/icons";
-import { IconButton } from "../controls/IconButton";
-
-const KIND_LABEL: Record<string, string> = {
-  focus: "Deep work",
-  short: "Short break",
-  long: "Long break",
-};
+import { UndoIcon } from "../../ui/icons";
 
 const PRESETS = [25, 50, 90];
 
-/** Ring geometry: 96px box, r43, 5px stroke — the arc is the session. */
-const RING_RADIUS = 43;
-const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+/** What the ↺ key puts a fresh session back to. */
+const DEFAULT_MINUTES = 25;
+
+/** Date reads short on purpose — the row is 40px, not a heading. */
+const dateFmt = new Intl.DateTimeFormat("en-GB", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+});
+
+/** mm:ss only: a 90-minute session reads 90:00, never 1:30:00. */
+function formatTimer(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+type Status = "READY" | "FOCUSING" | "PAUSED" | "DONE";
 
 /**
- * Deep work. Running or paused: the ring is the page — the countdown sits in
- * its middle and derives from timestamps on every beat (`endAtMs - now`), so
- * throttling and sleep stay honest; pause holds, stop resets. Idle: a
- * segmented length picker whose thumb springs between choices, a custom field
- * that starts on Enter, and one Start key. The Rust thread owns the round
- * hand-over and the notification; the chime arrives as `focus:completed`.
+ * Deep work. The countdown is the page: it derives from timestamps on every
+ * beat (`endAtMs - now`), so throttling and sleep stay honest; pause holds,
+ * stop resets. Idle shows the chosen length instead of zeros, because the
+ * number is the thing you are about to commit to. The Rust thread owns the
+ * round hand-over and the notification; the chime arrives as
+ * `focus:completed`.
+ *
+ * The page keeps one shape only: the number. Nothing else draws a line across
+ * the panel, so the digits stay the whole composition.
  */
 export function FocusPage() {
   const {
     snapshot,
+    clock,
     startFocus,
     pauseFocus,
     resumeFocus,
@@ -53,12 +66,52 @@ export function FocusPage() {
   const remaining = focusRemaining(focus);
   const minutes = focus.minutes;
 
-  const progress =
-    running || paused
-      ? Math.min(1, Math.max(0, 1 - remaining / Math.max(1, focus.totalMs)))
-      : 0;
+  /** DONE is the beat right after a round lands; it rests back to READY. */
+  const [done, setDone] = useState(false);
+  const completedRef = useRef(focus.completedToday);
+  const doneTimer = useRef(0);
+
+  useEffect(() => {
+    if (focus.completedToday === completedRef.current) return;
+    const finished = focus.completedToday > completedRef.current;
+    completedRef.current = focus.completedToday;
+    if (!finished) return;
+    setDone(true);
+    window.clearTimeout(doneTimer.current);
+    doneTimer.current = window.setTimeout(() => setDone(false), 5_000);
+  }, [focus.completedToday]);
+
+  useEffect(() => () => window.clearTimeout(doneTimer.current), []);
+
+  const status: Status = running
+    ? "FOCUSING"
+    : paused
+      ? "PAUSED"
+      : done
+        ? "DONE"
+        : "READY";
+
+  const shown =
+    running || paused ? formatTimer(remaining) : formatTimer(minutes * 60_000);
+
+  const date = dateFmt.format(clock).replace(", ", " ");
+  const time = `${String(clock.getHours()).padStart(2, "0")}:${String(
+    clock.getMinutes(),
+  ).padStart(2, "0")}`;
+
+  const countLabel = `${focus.completedToday} session${
+    focus.completedToday === 1 ? "" : "s"
+  } today`;
+
+  const primary = running
+    ? { label: "Pause", act: pauseFocus }
+    : paused
+      ? { label: "Resume", act: resumeFocus }
+      : { label: `Start ${minutes} min`, act: () => startFocus(minutes) };
 
   const pick = (value: number) => {
+    // A preset is chosen, so the typed length is no longer the one in play.
+    setCustom("");
     rememberFocusMinutes(value);
   };
 
@@ -70,126 +123,93 @@ export function FocusPage() {
     startFocus(chosen);
   };
 
-  const caption = running
-    ? `${KIND_LABEL[focus.kind] ?? "Deep work"} · Round ${focus.round} of ${focus.roundsTotal}`
-    : paused
-      ? "Paused — resume when ready"
-      : `${KIND_LABEL[focus.kind] ?? "Deep work"} · ${formatDuration(minutes * 60_000)} ready`;
-
-  const doneLabel = `${focus.completedToday} session${
-    focus.completedToday === 1 ? "" : "s"
-  } done today`;
-
-  const next =
-    running && focus.kind === "focus"
-      ? "Break after this round"
-      : running
-        ? "Back to work after this break"
-        : null;
+  /** ↺ ends a running or paused session; idle, it clears the custom length
+   *  and returns the picker to the default. */
+  const reset = () => {
+    if (running || paused) {
+      stopFocus();
+      return;
+    }
+    setCustom("");
+    rememberFocusMinutes(DEFAULT_MINUTES);
+  };
 
   return (
     <div className="page focus-page">
-      {running || paused ? (
-        <div className="focus-run">
-          <div
-            className="focus-ring"
-            role="progressbar"
-            aria-label="Session progress"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(progress * 100)}
-            data-paused={paused ? "true" : undefined}
+      <div className="focus-top">
+        <span className="focus-date">{date}</span>
+        <span className="focus-clock">{time}</span>
+      </div>
+
+      <div className="focus-center">
+        <div className="focus-countdown">{shown}</div>
+        <div className="focus-status">{status}</div>
+      </div>
+
+      <div className="focus-bottom">
+        <PresetPicker
+          value={minutes}
+          custom={custom}
+          onPick={pick}
+          onCustomChange={setCustom}
+          onSubmitCustom={startCustom}
+          onTyping={setTyping}
+        />
+
+        <div className="focus-meta">
+          <span className="focus-count">{countLabel}</span>
+          <button
+            type="button"
+            className="focus-reset"
+            aria-label="Reset session"
+            onClick={reset}
           >
-            <svg viewBox="0 0 96 96" aria-hidden="true">
-              <circle cx="48" cy="48" r={RING_RADIUS} className="focus-ring-track" />
-              <circle
-                cx="48"
-                cy="48"
-                r={RING_RADIUS}
-                className="focus-ring-fill"
-                strokeDasharray={RING_CIRCUMFERENCE}
-                strokeDashoffset={RING_CIRCUMFERENCE * (1 - progress)}
-              />
-            </svg>
-            <span className="focus-ring-time t-display tnum">
-              {formatDuration(remaining)}
-            </span>
-          </div>
-
-          <div className="focus-run-side">
-            <p className="t-label focus-caption">{caption}</p>
-            {next ? <p className="t-label focus-next">{next}</p> : null}
-            <div className="focus-keys">
-              {running ? (
-                <IconButton tone="quiet" label="Pause" onClick={pauseFocus}>
-                  <PauseIcon />
-                </IconButton>
-              ) : (
-                <IconButton tone="quiet" label="Resume" onClick={resumeFocus}>
-                  <PlayIcon />
-                </IconButton>
-              )}
-              <IconButton
-                tone="accent"
-                label="Stop this session"
-                onClick={stopFocus}
-              >
-                <CheckIcon />
-              </IconButton>
-            </div>
-          </div>
+            <UndoIcon size={16} />
+          </button>
+          <Button
+            variant="primary"
+            size="small"
+            className="focus-start"
+            onClick={primary.act}
+          >
+            {primary.label}
+          </Button>
         </div>
-      ) : (
-        <div className="focus-idle">
-          <div className="focus-picker">
-            <PresetPicker value={minutes} onPick={pick} />
-            <TextField
-              className="focus-custom"
-              width={64}
-              aria-label="Custom session length in minutes"
-              placeholder="min"
-              inputMode="numeric"
-              value={custom}
-              onChange={(event) =>
-                setCustom(event.target.value.replace(/[^\d]/g, ""))
-              }
-              onFocus={() => setTyping(true)}
-              onBlur={() => setTyping(false)}
-              onSubmitValue={startCustom}
-            />
-          </div>
-
-          <div className="focus-actions">
-            <Button
-              variant="primary"
-              size="small"
-              onClick={() => startFocus(minutes)}
-            >
-              Start {minutes} min
-            </Button>
-            <span className="t-label focus-count">{doneLabel}</span>
-          </div>
-        </div>
-      )}
+      </div>
     </div>
   );
 }
 
 /**
- * Segmented session lengths. §3 — the thumb is two independent springs
+ * Segmented session lengths plus the custom "min" field as the fourth slot,
+ * all inside one #141416 track. §3 — the thumb is two independent springs
  * (position and width), and `useVarSpring` re-targets from the live value, so
  * clicking 90 while it is still sliding to 25 continues instead of jumping.
- * Real `<button>`s, so the picker is reachable by keyboard.
+ * The field shares the track, so the control has nothing to its right and
+ * fits the row at any width. Real `<button>`s and a real input, so every way
+ * in is reachable by keyboard.
  */
 function PresetPicker({
   value,
+  custom,
   onPick,
+  onCustomChange,
+  onSubmitCustom,
+  onTyping,
 }: {
   value: number;
+  custom: string;
   onPick: (minutes: number) => void;
+  onCustomChange: (value: string) => void;
+  onSubmitCustom: (value: string) => void;
+  onTyping: (active: boolean) => void;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const [geometry, setGeometry] = useState({ x: 0, width: 0 });
+
+  /** A length outside the presets is a custom one: the field is the slot
+   *  the thumb belongs to. */
+  const customActive = !PRESETS.includes(value);
 
   useLayoutEffect(() => {
     const measure = () => {
@@ -231,7 +251,12 @@ function PresetPicker({
   );
 
   return (
-    <div className="focus-segments" role="group" aria-label="Session length">
+    <div
+      ref={listRef}
+      className="focus-segments"
+      role="group"
+      aria-label="Session length"
+    >
       {geometry.width > 0 ? (
         <span ref={bindThumb} className="focus-segment-thumb" aria-hidden="true" />
       ) : null}
@@ -247,6 +272,23 @@ function PresetPicker({
           {preset}
         </button>
       ))}
+      <span
+        className="focus-custom"
+        data-active={customActive ? "true" : undefined}
+      >
+        <TextField
+          aria-label="Custom session length in minutes"
+          placeholder="min"
+          inputMode="numeric"
+          value={custom}
+          onChange={(event) =>
+            onCustomChange(event.target.value.replace(/[^\d]/g, ""))
+          }
+          onFocus={() => onTyping(true)}
+          onBlur={() => onTyping(false)}
+          onSubmitValue={onSubmitCustom}
+        />
+      </span>
     </div>
   );
 }
