@@ -2695,21 +2695,16 @@
   overflow: hidden;
 }
 
-/* Explicit placement: the calendar takes both rows of column one; the right
-   column splits into water over system, one row each. */
+/* Explicit placement: two cards, one row each column — the calendar takes
+   both rows of column one, the machine's meters both rows of column two. */
 .widget-calendar {
   grid-column: 1;
   grid-row: 1 / 3;
 }
 
-.widget-water {
-  grid-column: 2;
-  grid-row: 1;
-}
-
 .widget-system {
   grid-column: 2;
-  grid-row: 2;
+  grid-row: 1 / 3;
 }
 
 .widget-head {
@@ -2741,46 +2736,69 @@
   text-overflow: ellipsis;
 }
 
-/* ── system: three meters, label · bar · percent ── */
+/* ── system: three stacked meters — label · detail · percent over a rail ── */
 
 .widget-meters {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
+  display: grid;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
   flex: 1;
   min-height: 0;
 }
 
 .widget-meter {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) 28px;
+  align-content: center;
   gap: 6px;
-  align-items: center;
-  height: 13px;
+  min-height: 0;
+  border-bottom: 1px solid rgb(var(--paper) / 0.06);
 }
 
-.widget-meter-label,
-.widget-meter-value {
-  font-size: 9px;
-  font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
+.widget-meter:last-child {
+  border-bottom: 0;
+}
+
+.widget-meter-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 7px;
 }
 
 .widget-meter-label {
-  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  color: var(--i-text);
+  white-space: nowrap;
 }
 
-.widget-meter-value {
-  color: var(--i-text);
-  text-align: right;
+.widget-meter-caption {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 8.5px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--text-tertiary);
   font-variant-numeric: tabular-nums;
 }
 
+.widget-meter-value {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--i-text);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .widget-meter-rail {
-  height: 3px;
-  border-radius: 2px;
-  background: rgb(var(--paper) / 0.09);
+  height: 5px;
+  border-radius: 3px;
+  background: rgb(var(--paper) / 0.08);
   overflow: hidden;
 }
 
@@ -2788,7 +2806,7 @@
   display: block;
   width: 100%;
   height: 100%;
-  border-radius: 2px;
+  border-radius: 3px;
   background: rgb(var(--paper) / 0.55);
   transform: scaleX(var(--p, 0));
   transform-origin: 0 50%;
@@ -2801,67 +2819,6 @@
 
 .widget-meter[data-critical] .widget-meter-value {
   color: rgb(var(--danger));
-}
-
-/* ── water: the day's litres over its goal ── */
-
-.widget-water-body {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 5px;
-  flex: 1;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  transition: opacity 140ms var(--ease-out-quint);
-}
-
-.widget-water-value {
-  color: var(--i-text);
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-}
-
-.widget-water-unit {
-  color: var(--text-tertiary);
-  font-size: 9px;
-  font-weight: 500;
-  letter-spacing: 0;
-}
-
-.widget-water-rail {
-  height: 3px;
-  border-radius: 2px;
-  background: rgb(var(--paper) / 0.09);
-  overflow: hidden;
-}
-
-.widget-water-fill {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: 2px;
-  background: var(--color-water);
-  transform: scaleX(var(--p, 0));
-  transform-origin: 0 50%;
-  transition: transform 400ms var(--ease-out-quint);
-}
-
-@media (hover: hover) {
-  .widget-water-body:hover {
-    opacity: 0.78;
-  }
-}
-
-.widget-water-body:active {
-  opacity: 0.55;
 }
 
 /* ── calendar: one month, always six rows, today the only filled cell ── */

@@ -1,7 +1,6 @@
 import type { CSSProperties } from "react";
 
 import { useModel } from "../../app/model";
-import { formatLiters } from "../../app/format";
 
 const GB = 1_000_000_000;
 
@@ -14,15 +13,14 @@ const WEEK_LEADS = ["M", "T", "W", "T", "F", "S", "S"];
 const pct = (ratio: number) => `${Math.round(Math.min(1, Math.max(0, ratio)) * 100)}%`;
 
 /**
- * Widgets is the glance view: three cards in the shell's full 190px — the
- * calendar fills the left column on its own, with water over the machine's
- * three meters (CPU, memory, disk) on the right. The header stands down on
- * this page so the grid gets every pixel; each card clips its own content, so
- * nothing crosses the window's width or height. Cards that have a page open it.
+ * Widgets is the glance view: two cards in the shell's full 190px — the
+ * calendar fills the left column on its own, the machine's three meters
+ * (CPU, RAM, disk) the right. The header stands down on this page so
+ * the grid gets every pixel; each card clips its own content, so nothing
+ * crosses the window's width or height. Cards that have a page open it.
  */
 export function WidgetsPage() {
-  const { snapshot, system, clock, setPage } = useModel();
-  const water = snapshot.water;
+  const { system, clock } = useModel();
 
   const ramRatio = system
     ? system.ramUsedBytes / Math.max(1, system.ramTotalBytes)
@@ -35,11 +33,6 @@ export function WidgetsPage() {
       (system.cpuPercent / 100 > 0.9 || ramRatio > 0.9 || diskRatio > 0.9),
   );
 
-  const waterRatio =
-    water.goalMl !== null && water.goalMl > 0
-      ? Math.min(1, water.todayMl / water.goalMl)
-      : 0;
-
   return (
     <div className="page widgets-page">
       <section
@@ -51,32 +44,6 @@ export function WidgetsPage() {
           note={yearFmt.format(clock)}
         />
         <MonthGrid date={clock} />
-      </section>
-
-      <section className="widget-card widget-water" aria-label="Water">
-        <WidgetHead
-          title="Water"
-          note={
-            water.goalMl !== null ? `${formatLiters(water.goalMl)} L` : "No goal"
-          }
-        />
-        <button
-          type="button"
-          className="widget-water-body"
-          onClick={() => setPage("water")}
-          aria-label="Open Water"
-        >
-          <span className="widget-water-value">
-            {formatLiters(water.todayMl)}
-            <span className="widget-water-unit"> L</span>
-          </span>
-          <span className="widget-water-rail" aria-hidden="true">
-            <i
-              className="widget-water-fill"
-              style={{ "--p": waterRatio.toFixed(4) } as CSSProperties}
-            />
-          </span>
-        </button>
       </section>
 
       <section className="widget-card widget-system" aria-label="System">
@@ -93,9 +60,14 @@ export function WidgetsPage() {
             }
           />
           <Meter
-            label="Memory"
+            label="RAM"
             ratio={ramRatio}
             value={system ? pct(ramRatio) : "—"}
+            caption={
+              system
+                ? `${(system.ramUsedBytes / GB).toFixed(1)} / ${(system.ramTotalBytes / GB).toFixed(0)} GB`
+                : "—"
+            }
             danger={ramRatio > 0.9}
             title={
               system
@@ -107,6 +79,11 @@ export function WidgetsPage() {
             label="Disk"
             ratio={diskRatio}
             value={system ? pct(diskRatio) : "—"}
+            caption={
+              system
+                ? `${(system.diskUsedBytes / GB).toFixed(0)} / ${(system.diskTotalBytes / GB).toFixed(0)} GB`
+                : "—"
+            }
             danger={diskRatio > 0.9}
             title={
               system
@@ -133,18 +110,24 @@ function Meter({
   label,
   ratio,
   value,
+  caption,
   title,
   danger,
 }: {
   label: string;
   ratio: number;
   value: string;
+  caption?: string;
   title: string;
   danger?: boolean;
 }) {
   return (
     <div className="widget-meter" data-critical={danger || undefined} title={title}>
-      <span className="widget-meter-label">{label}</span>
+      <span className="widget-meter-head">
+        <span className="widget-meter-label">{label}</span>
+        <span className="widget-meter-caption">{caption ?? ""}</span>
+        <span className="widget-meter-value">{value}</span>
+      </span>
       <span className="widget-meter-rail" aria-hidden="true">
         <i
           className="widget-meter-fill"
@@ -153,7 +136,6 @@ function Meter({
           }
         />
       </span>
-      <span className="widget-meter-value">{value}</span>
     </div>
   );
 }

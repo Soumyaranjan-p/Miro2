@@ -1,0 +1,22 @@
+{
+  "hooks": {
+    "enabled": true,
+    "events": {
+      "PermissionRequest": [
+        {
+          "hooks": [
+            {
+              "type": "process",
+              "command": "C:\\Program Files\\nodejs\\node.exe",
+              "args": [
+                "C:\\Users\\soumy\\OneDrive\\Desktop\\Miro\\miro\\integrations\\zcode\\ask-miro.mjs"
+              ],
+              "timeoutMs": 310000,
+              "onError": "allow"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
