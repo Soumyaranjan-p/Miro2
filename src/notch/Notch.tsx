@@ -5,6 +5,7 @@ import { ISLAND_CONFIG } from "./islandConfig";
 import { springPresets } from "../motion/spring";
 import { useSpringDriver } from "../motion/useSpring";
 import { notchExpand } from "../ipc/client";
+import { RequestSurface } from "../agent-requests/DesktopRequests";
 import { Island } from "./Island";
 import { TransientLayer } from "./TransientLayer";
 
@@ -113,6 +114,7 @@ export default function Notch() {
         onPointerDown={onPointerDown}
       >
         <Island />
+        <RequestSurface />
         <TransientLayer />
       </div>
     </div>

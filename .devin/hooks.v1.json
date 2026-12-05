@@ -1,0 +1,14 @@
+{
+  "PermissionRequest": [
+    {
+      "matcher": "",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "node integrations/devin/ask-miro.mjs",
+          "timeout": 310
+        }
+      ]
+    }
+  ]
+}

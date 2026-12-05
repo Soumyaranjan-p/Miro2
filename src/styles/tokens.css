@@ -70,6 +70,25 @@
   --color-ai: #e4d6b8;
   --color-ai-low: rgb(228 214 184 / 0.16);
   --color-ai-alert: var(--color-now);
+
+  /* Agent requests — a coding agent asking for a decision is the one warm
+     interruption the app allows, so it borrows the Now hue and the sand the
+     usage gauges already use. Reads are grey: no colour, no decision yet. */
+  --color-fg: #f4f2ec;
+  --color-fg-dim: #8a8a93;
+  --color-ask: #ff9f0a;
+  --color-ask-ink: #d9b79d;
+  --color-ask-pill: #1d1510;
+  --color-ask-pill-line: #4a2e1c;
+  --color-sand: #e4d6b8;
+  --color-card: #141416;
+  --color-card-2: #1c1c20;
+  --color-sheet: #202026;
+  --color-line: #2c2c33;
+  --color-line-strong: #55555d;
+  --color-sunken: #0a0a0c;
+  --color-stack: #0e0e11;
+  --color-stack-line: #232329;
   --font-island: "SF Pro Display", "SF Pro Text", "SF Pro", -apple-system,
     BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI Variable",
     "Segoe UI", system-ui, sans-serif;
@@ -163,10 +182,14 @@ body {
   cursor: default;
 }
 
-button,
-input {
-  font: inherit;
-  color: inherit;
+/* Base reset, in the base layer so a utility can still style a button: an
+   unlayered rule here would outrank every Tailwind class on it. */
+@layer base {
+  button,
+  input {
+    font: inherit;
+    color: inherit;
+  }
 }
 
 button {

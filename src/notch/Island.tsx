@@ -14,6 +14,8 @@ import type { LucideProps } from "lucide-react";
 import { formatDuration } from "../app/format";
 import { focusRemaining, useModel } from "../app/model";
 import { PAGE_LABELS } from "../app/pages";
+import { AgentPill } from "../agent-requests/AgentPill";
+import { useRequestQueue } from "../agent-requests/useRequestQueue";
 import type { MediaState, PageId } from "../ipc/types";
 import {
   FocusIcon,
@@ -104,7 +106,8 @@ function IslandPageView({
  * doubles as wayfinding and tap-to-jump navigation.
  */
 export function Island() {
-  const { snapshot, clock, page } = useModel();
+  const { snapshot, clock, page, phase } = useModel();
+  const { requests, open } = useRequestQueue();
   const media = snapshot.media;
   const pages = snapshot.notch.pagesOrder.filter(
     (id) => id !== "clock" && !snapshot.notch.pagesHidden.includes(id),
@@ -124,6 +127,10 @@ export function Island() {
     clock.getMinutes(),
   ).padStart(2, "0")}`;
   const date = dateFmt.format(clock).replace(", ", " ");
+  /* An agent is waiting and the card is down: the pill takes the clock's
+     slot — floated over the inert collapsed layer, or beside the date in
+     the header — and is how the queue comes back up. */
+  const askWaiting = requests.length > 0 && !open;
   /* The page the strip is actually showing: swipes move the strip locally,
      so the shell's chrome has to follow the strip, not the stored page. */
   const activePage = pages[pageIndex] ?? page;
@@ -133,11 +140,23 @@ export function Island() {
       <div className="island-collapsed" aria-hidden="true">
         <BatteryRing />
         <span className="island-collapsed-center">
-          <CollapsedFocusChip />
-          <span className="island-clock-collapsed">{time}</span>
+          {askWaiting ? null : (
+            <>
+              <CollapsedFocusChip />
+              <span className="island-clock-collapsed">{time}</span>
+            </>
+          )}
         </span>
         <Visualizer playing={playing} />
       </div>
+
+      {/* The collapsed layer is inert chrome — the pill floats over it as
+          its own sibling so it stays clickable and reachable. */}
+      {askWaiting && phase === "collapsed" && (
+        <div className="ask-pill-float">
+          <AgentPill />
+        </div>
+      )}
 
       <div className="island-expanded" data-page={activePage}>
         <header className="island-header island-row" style={{ "--row": 0 } as CSSProperties}>
@@ -145,6 +164,7 @@ export function Island() {
             <BatteryRing />
             <span className="island-date">{date}</span>
             <span className="island-time">{time}</span>
+            {askWaiting && <AgentPill />}
           </div>
           <Visualizer playing={playing} />
         </header>

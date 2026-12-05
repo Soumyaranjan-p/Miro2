@@ -218,13 +218,27 @@ fn run(app: AppHandle) {
             capture_hold = capture_overlay_active(&window);
         }
 
-        // The hotkey wins over everything: fully off until toggled back.
-        if prefs.disabled && visibility != Visibility::HiddenByHotkey {
-            visibility = Visibility::HiddenByHotkey;
-            tracker.reset();
-            let _ = window.hide();
-            publish(&window, &runtime, NotchPhase::Hidden);
-        } else if !prefs.disabled && visibility == Visibility::HiddenByHotkey {
+        // The hotkey wins over everything: fully off until toggled back —
+        // except while an agent request is up, which shows over the switch
+        // and hands the notch straight back the moment the card closes.
+        if prefs.disabled {
+            if visibility == Visibility::HiddenByHotkey {
+                if runtime.is_held() {
+                    visibility = Visibility::Shown;
+                    tracker.force(NotchPhase::Expanded, now_ms);
+                    let _ = place(&window, NotchPhase::Expanded);
+                    let _ = window.show();
+                    let _ = window.set_focusable(true);
+                    let _ = window.set_focus();
+                    publish(&window, &runtime, NotchPhase::Expanded);
+                }
+            } else if !runtime.is_held() {
+                visibility = Visibility::HiddenByHotkey;
+                tracker.reset();
+                let _ = window.hide();
+                publish(&window, &runtime, NotchPhase::Hidden);
+            }
+        } else if visibility == Visibility::HiddenByHotkey {
             visibility = Visibility::Shown;
             tracker.reset();
             let _ = place(&window, NotchPhase::Sliver);
@@ -241,16 +255,32 @@ fn run(app: AppHandle) {
                 let fullscreen = foreground_is_fullscreen(&window);
 
                 match visibility {
+                    // Fullscreen lets go for three reasons: it ended, the
+                    // person turned the hide off — or an agent request is
+                    // up, which owns the screen until it is answered.
                     Visibility::HiddenByFullscreen
-                        if !fullscreen || !prefs.hide_on_fullscreen =>
+                        if !fullscreen || !prefs.hide_on_fullscreen || runtime.is_held() =>
                     {
                         visibility = Visibility::Shown;
-                        tracker.reset();
-                        let _ = place(&window, NotchPhase::Sliver);
-                        let _ = window.show();
-                        publish(&window, &runtime, NotchPhase::Sliver);
+                        if runtime.is_held() {
+                            // The card is waiting: straight back over the
+                            // video, keyboard focus included.
+                            tracker.force(NotchPhase::Expanded, now_ms);
+                            let _ = place(&window, NotchPhase::Expanded);
+                            let _ = window.show();
+                            let _ = window.set_focusable(true);
+                            let _ = window.set_focus();
+                            publish(&window, &runtime, NotchPhase::Expanded);
+                        } else {
+                            tracker.reset();
+                            let _ = place(&window, NotchPhase::Sliver);
+                            let _ = window.show();
+                            publish(&window, &runtime, NotchPhase::Sliver);
+                        }
                     }
-                    Visibility::Shown if fullscreen && prefs.hide_on_fullscreen => {
+                    Visibility::Shown
+                        if fullscreen && prefs.hide_on_fullscreen && !runtime.is_held() =>
+                    {
                         visibility = Visibility::HiddenByFullscreen;
                         tracker.reset();
                         let _ = window.hide();
@@ -270,7 +300,24 @@ fn run(app: AppHandle) {
         // screenshot, not interacting with the notch.
         if !capture_hold {
             if let Some(phase) = runtime.take_request() {
-                if visibility == Visibility::Shown && phase != tracker.phase() {
+                // An agent request shows the notch over anything — fullscreen
+                // apps and the off-switch alike. The hold (the card being
+                // open) keeps it up; when the card closes, the blocks above
+                // restore whatever state was there before.
+                if phase == NotchPhase::Expanded
+                    && matches!(
+                        visibility,
+                        Visibility::HiddenByFullscreen | Visibility::HiddenByHotkey
+                    )
+                {
+                    visibility = Visibility::Shown;
+                    tracker.force(phase, now_ms);
+                    if apply_phase(&window, phase, now_ms, &mut pending_shrink).is_err() {
+                        break;
+                    }
+                    let _ = window.show();
+                    publish(&window, &runtime, phase);
+                } else if visibility == Visibility::Shown && phase != tracker.phase() {
                     tracker.force(phase, now_ms);
                     if apply_phase(&window, tracker.phase(), now_ms, &mut pending_shrink).is_err() {
                         break;
