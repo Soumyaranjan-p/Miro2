@@ -11,19 +11,8 @@ import { springPresets } from "../../motion/spring";
 import { useVarSpring } from "../../motion/useSpring";
 import { Button } from "../../stageshow-kit/controls/Button";
 import { TextField } from "../../ui/kit";
-import { UndoIcon } from "../../ui/icons";
 
 const PRESETS = [25, 50, 90];
-
-/** What the ↺ key puts a fresh session back to. */
-const DEFAULT_MINUTES = 25;
-
-/** Date reads short on purpose — the row is 40px, not a heading. */
-const dateFmt = new Intl.DateTimeFormat("en-GB", {
-  weekday: "short",
-  day: "numeric",
-  month: "short",
-});
 
 /** mm:ss only: a 90-minute session reads 90:00, never 1:30:00. */
 function formatTimer(ms: number): string {
@@ -33,23 +22,23 @@ function formatTimer(ms: number): string {
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
-type Status = "READY" | "FOCUSING" | "PAUSED" | "DONE";
-
 /**
- * Deep work. The countdown is the page: it derives from timestamps on every
- * beat (`endAtMs - now`), so throttling and sleep stay honest; pause holds,
- * stop resets. Idle shows the chosen length instead of zeros, because the
- * number is the thing you are about to commit to. The Rust thread owns the
- * round hand-over and the notification; the chime arrives as
- * `focus:completed`.
+ * Deep work, and the page carries one thing: the timer. The shell's header
+ * stands down, so the countdown has nothing beside it to compete with.
  *
- * The page keeps one shape only: the number. Nothing else draws a line across
- * the panel, so the digits stay the whole composition.
+ * The number derives from timestamps on every beat (`endAtMs - now`), so
+ * throttling and sleep stay honest; pause holds, stop ends. Idle shows the
+ * chosen length instead of zeros, because the number is the thing you are
+ * about to commit to. The Rust thread owns the round hand-over and the
+ * notification; the chime arrives as `focus:completed`.
+ *
+ * One readout, one 28px control row. A length picked while the clock runs
+ * would only apply to the next session, so the picker stands down for the
+ * duration instead of quietly doing nothing.
  */
 export function FocusPage() {
   const {
     snapshot,
-    clock,
     startFocus,
     pauseFocus,
     resumeFocus,
@@ -63,6 +52,8 @@ export function FocusPage() {
 
   const running = focus.running;
   const paused = !running && focus.pausedMs > 0;
+  /** A session exists: the clock is either running or holding. */
+  const live = running || paused;
   const remaining = focusRemaining(focus);
   const minutes = focus.minutes;
 
@@ -83,21 +74,21 @@ export function FocusPage() {
 
   useEffect(() => () => window.clearTimeout(doneTimer.current), []);
 
-  const status: Status = running
-    ? "FOCUSING"
+  const state = running
+    ? "Focusing"
     : paused
-      ? "PAUSED"
+      ? "Paused"
       : done
-        ? "DONE"
-        : "READY";
+        ? "Done"
+        : "Ready";
 
-  const shown =
-    running || paused ? formatTimer(remaining) : formatTimer(minutes * 60_000);
-
-  const date = dateFmt.format(clock).replace(", ", " ");
-  const time = `${String(clock.getHours()).padStart(2, "0")}:${String(
-    clock.getMinutes(),
-  ).padStart(2, "0")}`;
+  /** A landed round has nothing left on the clock, so it reads 0:00 rather
+   *  than the length of the session you have not started yet. */
+  const shown = live
+    ? formatTimer(remaining)
+    : done
+      ? formatTimer(0)
+      : formatTimer(minutes * 60_000);
 
   const countLabel = `${focus.completedToday} session${
     focus.completedToday === 1 ? "" : "s"
@@ -107,7 +98,7 @@ export function FocusPage() {
     ? { label: "Pause", act: pauseFocus }
     : paused
       ? { label: "Resume", act: resumeFocus }
-      : { label: `Start ${minutes} min`, act: () => startFocus(minutes) };
+      : { label: "Start", act: () => startFocus(minutes) };
 
   const pick = (value: number) => {
     // A preset is chosen, so the typed length is no longer the one in play.
@@ -123,52 +114,43 @@ export function FocusPage() {
     startFocus(chosen);
   };
 
-  /** ↺ ends a running or paused session; idle, it clears the custom length
-   *  and returns the picker to the default. */
-  const reset = () => {
-    if (running || paused) {
-      stopFocus();
-      return;
-    }
-    setCustom("");
-    rememberFocusMinutes(DEFAULT_MINUTES);
-  };
-
   return (
     <div className="page focus-page">
-      <div className="focus-top">
-        <span className="focus-date">{date}</span>
-        <span className="focus-clock">{time}</span>
+      <div className="focus-readout">
+        <p className="focus-countdown tnum">{shown}</p>
+        <p className="focus-state">
+          <span>{state}</span>
+          {focus.completedToday > 0 ? (
+            <>
+              <span className="focus-sep" aria-hidden="true">
+                ·
+              </span>
+              <span className="tnum">{countLabel}</span>
+            </>
+          ) : null}
+        </p>
       </div>
 
-      <div className="focus-center">
-        <div className="focus-countdown">{shown}</div>
-        <div className="focus-status">{status}</div>
-      </div>
-
-      <div className="focus-bottom">
+      <div className="focus-controls">
         <PresetPicker
           value={minutes}
           custom={custom}
+          disabled={live}
           onPick={pick}
           onCustomChange={setCustom}
           onSubmitCustom={startCustom}
           onTyping={setTyping}
         />
 
-        <div className="focus-meta">
-          <span className="focus-count">{countLabel}</span>
-          <button
-            type="button"
-            className="focus-reset"
-            aria-label="Reset session"
-            onClick={reset}
-          >
-            <UndoIcon size={16} />
-          </button>
+        <div className="focus-actions">
+          {live ? (
+            <button type="button" className="focus-end" onClick={stopFocus}>
+              End
+            </button>
+          ) : null}
           <Button
             variant="primary"
-            size="small"
+            size="medium"
             className="focus-start"
             onClick={primary.act}
           >
@@ -182,16 +164,18 @@ export function FocusPage() {
 
 /**
  * Segmented session lengths plus the custom "min" field as the fourth slot,
- * all inside one #141416 track. §3 — the thumb is two independent springs
+ * all inside one raised track. §3 — the thumb is two independent springs
  * (position and width), and `useVarSpring` re-targets from the live value, so
  * clicking 90 while it is still sliding to 25 continues instead of jumping.
  * The field shares the track, so the control has nothing to its right and
  * fits the row at any width. Real `<button>`s and a real input, so every way
- * in is reachable by keyboard.
+ * in is reachable by keyboard; while a session is live the whole track is
+ * disabled, because the length it sets belongs to the next one.
  */
 function PresetPicker({
   value,
   custom,
+  disabled,
   onPick,
   onCustomChange,
   onSubmitCustom,
@@ -199,6 +183,7 @@ function PresetPicker({
 }: {
   value: number;
   custom: string;
+  disabled: boolean;
   onPick: (minutes: number) => void;
   onCustomChange: (value: string) => void;
   onSubmitCustom: (value: string) => void;
@@ -256,6 +241,7 @@ function PresetPicker({
       className="focus-segments"
       role="group"
       aria-label="Session length"
+      data-disabled={disabled ? "true" : undefined}
     >
       {geometry.width > 0 ? (
         <span ref={bindThumb} className="focus-segment-thumb" aria-hidden="true" />
@@ -267,6 +253,7 @@ function PresetPicker({
           className="focus-segment"
           data-active={value === preset ? "true" : undefined}
           aria-pressed={value === preset}
+          disabled={disabled}
           onClick={() => onPick(preset)}
         >
           {preset}
@@ -281,6 +268,7 @@ function PresetPicker({
           placeholder="min"
           inputMode="numeric"
           value={custom}
+          disabled={disabled}
           onChange={(event) =>
             onCustomChange(event.target.value.replace(/[^\d]/g, ""))
           }

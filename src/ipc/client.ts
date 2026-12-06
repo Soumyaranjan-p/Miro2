@@ -2,8 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 
-import { createMockSnapshot, mockUsageSettings } from "./mock";
+import { createMockSnapshot, mockAgentsState, mockUsageSettings } from "./mock";
 import type {
+  AgentsState,
   AppSnapshot,
   BluetoothState,
   FocusState,
@@ -167,6 +168,20 @@ export async function getUsageSettings(): Promise<UsageSettings> {
 export async function setUsageSettings(settings: UsageSettings): Promise<void> {
   if (!isTauri) return;
   await invoke("usage_settings_set", { settings });
+}
+
+/* ── agent requests ── */
+
+/** Which coding agents Miro found, and whether its hook is in their config. */
+export async function getAgentsState(): Promise<AgentsState> {
+  if (!isTauri) return mockAgentsState();
+  return invoke<AgentsState>("agents_status");
+}
+
+/** The Settings switch. On wires every detected agent; off removes the hooks. */
+export async function setAgentsEnabled(enabled: boolean): Promise<AgentsState> {
+  if (!isTauri) return { ...mockAgentsState(), enabled };
+  return invoke<AgentsState>("agents_set", { enabled });
 }
 
 /* Preview sources for the System page and transient states live in mock.ts;

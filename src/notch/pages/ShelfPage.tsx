@@ -1,7 +1,6 @@
 import { formatBytes } from "../../app/format";
 import { useModel } from "../../app/model";
 import type { ShelfItem } from "../../ipc/types";
-import { Button } from "../../stageshow-kit/controls/Button";
 import {
   CloseIcon,
   FileIcon,
@@ -24,7 +23,7 @@ function TileIcon({ item }: { item: ShelfItem }) {
   }
 }
 
-function tileMeta(item: ShelfItem): string {
+function rowMeta(item: ShelfItem): string {
   if (!item.exists) return "Missing";
   switch (item.kind) {
     case "dir":
@@ -40,12 +39,17 @@ function tileMeta(item: ShelfItem): string {
 
 /**
  * Shelf — the notch's temporary holding area. A drag that enters the notch
- * switches here and lights the drop target; dropped paths land as tiles.
- * Click a tile to open it, right-click to reveal it in Explorer, the x
- * removes one, Clear all empties the shelf. A file that moved away stays as
- * a dimmed tile ("Missing") until removed, so the shelf never silently
- * forgets something. Drag-out to other apps needs a native drag source the
- * webview does not expose; open/reveal cover that trip for now.
+ * switches here and the page takes its one accent ring; dropped paths land as
+ * rows. Click a row to open it, right-click to reveal it in Explorer, the ×
+ * removes one, Clear empties the shelf. A file that moved away keeps its row,
+ * saying "Missing", so the shelf never silently forgets something. Drag-out to
+ * other apps needs a native drag source the webview does not expose;
+ * open/reveal cover that trip for now.
+ *
+ * Two shapes only: the empty page is a glyph and a sentence on the island's
+ * own black (no dashed dropzone rectangle), and a filled shelf is one list of
+ * 24px rows — the name leading, the size at the right, and a remove key that
+ * appears on the row you are on instead of sitting on top of the filename.
  */
 export function ShelfPage() {
   const { snapshot, removeShelfItem, clearShelf, openShelfItem, dragActive } =
@@ -56,13 +60,11 @@ export function ShelfPage() {
     return (
       <div className="page shelf-page">
         <div className="shelf-empty" data-active={dragActive || undefined}>
-          <span className="shelf-empty-icon" aria-hidden="true">
-            <ShelfIcon />
-          </span>
-          <p className="t-body shelf-empty-title">Drop files here</p>
-          <p className="t-meta shelf-empty-hint">
-            Files, folders and images wait on the shelf.
+          <ShelfIcon size={20} className="shelf-empty-icon" aria-hidden="true" />
+          <p className="shelf-empty-title">
+            {dragActive ? "Release to shelf" : "Drop files here"}
           </p>
+          <p className="shelf-empty-hint">Files, folders, links and text</p>
         </div>
       </div>
     );
@@ -70,33 +72,27 @@ export function ShelfPage() {
 
   return (
     <div className="page shelf-page">
-      <div className="shelf-toolbar">
-        <span className="t-meta shelf-count tnum">
-          {items.length} item{items.length === 1 ? "" : "s"}
+      <div className="shelf-bar">
+        <span className="shelf-count" data-drop={dragActive || undefined}>
+          {dragActive
+            ? "Release to add"
+            : `${items.length} item${items.length === 1 ? "" : "s"}`}
         </span>
-        {dragActive ? (
-          <span className="t-label shelf-drop">Drop to add</span>
-        ) : null}
-        <Button
-          size="small"
-          variant="ghost"
-          className="shelf-clear"
-          onClick={clearShelf}
-        >
-          Clear all
-        </Button>
+        <button type="button" className="shelf-clear" onClick={clearShelf}>
+          Clear
+        </button>
       </div>
 
-      <ul className="shelf-grid">
+      <ul className="shelf-list">
         {items.map((item) => (
           <li
             key={item.id}
-            className="shelf-tile"
+            className="shelf-row"
             data-missing={item.exists ? undefined : "true"}
           >
             <button
               type="button"
-              className="shelf-tile-open"
+              className="shelf-open"
               title={item.path}
               aria-label={
                 item.exists ? `Open ${item.name}` : `${item.name} is missing`
@@ -109,25 +105,23 @@ export function ShelfPage() {
                 if (item.exists) openShelfItem(item.path, true);
               }}
             >
-              <span className="shelf-tile-icon" aria-hidden="true">
+              <span className="shelf-icon" aria-hidden="true">
                 <TileIcon item={item} />
               </span>
-              <span className="shelf-tile-text">
-                <span className="shelf-tile-name">{item.name}</span>
-                <span className="t-meta shelf-tile-meta tnum">
-                  {item.note && (item.kind === "link" || item.kind === "text")
-                    ? item.note
-                    : tileMeta(item)}
-                </span>
+              <span className="shelf-name">{item.name}</span>
+              <span className="shelf-meta">
+                {item.note && (item.kind === "link" || item.kind === "text")
+                  ? item.note
+                  : rowMeta(item)}
               </span>
             </button>
             <button
               type="button"
-              className="shelf-tile-remove"
+              className="shelf-remove"
               aria-label={`Remove ${item.name} from the shelf`}
               onClick={() => removeShelfItem(item.id)}
             >
-              <CloseIcon width={10} height={10} />
+              <CloseIcon size={11} />
             </button>
           </li>
         ))}

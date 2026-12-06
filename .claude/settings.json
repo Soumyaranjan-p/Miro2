@@ -1,16 +1,3 @@
 {
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Bash|Edit|Write|NotebookEdit|MultiEdit|WebFetch|mcp__.*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"C:/Program Files/nodejs/node.exe\" \"C:/Users/soumy/OneDrive/Desktop/Miro/miro/integrations/claude/ask-miro.mjs\"",
-            "timeout": 310
-          }
-        ]
-      }
-    ]
-  }
+  "hooks": {}
 }

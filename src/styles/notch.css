@@ -984,14 +984,15 @@
 
 /* -------------------------------------------------------------- focus */
 
-/* Deep work in a 420×190 window. The page owns the whole shell — the header
-   stands down on this page and the tab rail floats over the bottom inset —
-   so the layout is one fixed vertical stack: a 30px meta row, a center block
-   that absorbs every spare pixel, then a 34px control row. Nothing scrolls;
-   flex:1 on the center block is the only variable.
+/* Deep work in a 420×190 window, and this page carries one thing: the timer.
+   The shell's header stands down and the tab rail floats over the bottom
+   inset, so nothing else is on the surface — one readout, one control row.
 
-   Palette is closed: one off-white, one gray, two near-blacks. No accent, no
-   ring, no gradient, no shadow — hover and press are opacity steps only. */
+   No ring, no dial, no progress bar: the countdown is the object, and it is
+   the one number allowed above the type scale (40/300, tabular, tight). Every
+   other word is the Label step, and the palette is the island's own three —
+   off-white, gray, one raised slot. Hover and press are opacity steps only:
+   no accent, no gradient, no shadow. */
 .focus-page {
   position: relative;
   display: flex;
@@ -999,144 +1000,107 @@
   flex: 1 1 auto;
   height: 100%;
   min-height: 0;
-  /* 6px of air on top; the bottom holds the floating tab rail's 22px plus
-     4px of clearance, so the control row never sits on the nav (or on the
-     shell's rounded safe corner). */
-  padding: 6px 0 26px;
+  /* The bottom holds the floating tab rail's 22px plus 8px of clearance, so
+     the control row never sits on the nav or in the shell's rounded corner. */
+  padding: 0 0 30px;
   overflow: hidden;
-  --focus-ink: #f5f5f6;
-  --focus-dim: #6f7078;
-  --focus-well: #141416;
-  --focus-selected: #1f1f23;
-  color: var(--focus-ink);
+  color: var(--i-text);
 }
 
-/* ── top row: date and clock, 30px, left aligned ── */
+/* ── the readout: the number, and the state under it ── */
 
-.focus-top {
-  flex: none;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 12px;
-}
-
-.focus-date {
-  color: var(--focus-dim);
-  font-size: 12px;
-  font-weight: 400;
-  white-space: nowrap;
-}
-
-.focus-clock {
-  color: var(--focus-ink);
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-/* ── center: the one number, and the state under it ── */
-
-/* flex:1 takes every pixel the two fixed rows do not, so the countdown is
-   optically centred in whatever is left instead of in a fixed band. */
-.focus-center {
+/* flex:1 takes every pixel the control row does not, so the countdown is
+   optically centred in the shell instead of in a fixed band. */
+.focus-readout {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 6px;
 }
 
 .focus-countdown {
-  color: var(--focus-ink);
-  font-size: 46px;
-  font-weight: 200;
-  /* line-height 1 keeps the glyph box inside the flex block: the stack
-     (46 + 4 + 12 = 62) has to fit the 85px the two fixed rows leave in a
-     190px window. */
+  color: var(--i-text);
+  font-size: 40px;
+  font-weight: 300;
   line-height: 1;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.focus-status {
-  color: var(--focus-dim);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-}
-
-/* ── bottom row: the picker left, the session controls right ── */
-
-.focus-bottom {
-  flex: none;
-  height: 34px;
-  margin-bottom: 6px;
+/* State and today's count share one line: the page has no room for a second
+   meta row, and both are the same kind of quiet word. */
+.focus-state {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 6px;
+  color: var(--i-dim);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  line-height: var(--type-label-leading);
+  white-space: nowrap;
+}
+
+.focus-sep {
+  color: var(--i-track);
+}
+
+/* ── one control row, 28px: the lengths, then the session keys ── */
+
+/* One height, one radius: the picker and the buttons are the same instrument,
+   and the cluster stays centred under the number instead of stretching to the
+   shell's edges. */
+.focus-controls {
+  flex: none;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
   padding: 0 12px;
 }
 
-.focus-meta {
+.focus-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   flex: none;
-  min-width: 0;
 }
 
-.focus-count {
-  color: var(--focus-dim);
+/* End, not ↺: one glyph that stops a session and resets a length is two verbs
+   on one key. It appears only while there is something to end. */
+.focus-end {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--i-surface);
+  color: var(--i-text);
   font-size: var(--type-label-size);
   font-weight: var(--type-label-weight);
   letter-spacing: var(--type-label-tracking);
-  white-space: nowrap;
-}
-
-/* The ↺ key: stop a running session, or put a fresh one back to 25. */
-.focus-reset {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  flex: none;
-  padding: 0;
-  border: 0;
-  border-radius: 10px;
-  background: var(--focus-well);
-  color: var(--focus-ink);
   transition: opacity 140ms var(--ease-out-quint);
 }
 
-.focus-reset svg {
-  width: 14px;
-  height: 14px;
-}
-
 @media (hover: hover) {
-  .focus-reset:hover {
-    opacity: 0.7;
+  .focus-end:hover {
+    opacity: 0.72;
   }
 }
 
-.focus-reset:active {
+.focus-end:active {
   opacity: 0.5;
 }
 
-/* Segmented lengths: a #141416 track whose thumb is positioned by two springs
+/* Segmented lengths: one 28px track whose thumb is positioned by two springs
    (§3/§4, driven in FocusPage) rather than by a background swap, so a pick
    mid-slide continues from where the thumb visibly is. The custom "min" field
    is the fourth slot *inside* the track, so the control has nothing to its
-   right and always fits the 420px row. */
+   right and always fits the row. */
 .focus-segments {
   position: relative;
   display: flex;
@@ -1145,8 +1109,15 @@
   flex: none;
   height: 28px;
   padding: 3px;
-  border-radius: 11px;
-  background: var(--focus-well);
+  border-radius: 8px;
+  background: var(--i-surface);
+}
+
+/* A length picked mid-session would only apply to the next one, so the track
+   stands down while the clock runs instead of quietly doing nothing. */
+.focus-segments[data-disabled="true"] {
+  opacity: 0.5;
+  pointer-events: none;
 }
 
 .focus-segment-thumb {
@@ -1155,8 +1126,8 @@
   left: 0;
   width: var(--seg-w, 0);
   height: 22px;
-  border-radius: 8px;
-  background: var(--focus-selected);
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.12);
   transform: translateX(var(--seg-x, 0));
   pointer-events: none;
 }
@@ -1168,9 +1139,9 @@
   height: 22px;
   padding: 0 6px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
-  color: var(--focus-dim);
+  color: var(--i-dim);
   font-size: var(--type-label-size);
   font-weight: var(--type-label-weight);
   letter-spacing: var(--type-label-tracking);
@@ -1181,16 +1152,20 @@
 }
 
 .focus-segment[data-active="true"] {
-  color: var(--focus-ink);
+  color: var(--i-text);
+}
+
+.focus-segment:disabled {
+  cursor: default;
 }
 
 @media (hover: hover) {
-  .focus-segment:hover {
+  .focus-segment:hover:not(:disabled) {
     opacity: 0.72;
   }
 }
 
-.focus-segment:active {
+.focus-segment:active:not(:disabled) {
   opacity: 0.5;
 }
 
@@ -1204,8 +1179,8 @@
   width: 46px;
   height: 22px;
   padding: 0 6px;
-  border-radius: 8px;
-  color: var(--focus-dim);
+  border-radius: 6px;
+  color: var(--i-dim);
   transition:
     color 160ms var(--ease-out-quint),
     background-color 160ms var(--ease-out-quint);
@@ -1213,11 +1188,11 @@
 
 .focus-custom[data-active="true"],
 .focus-custom:focus-within {
-  color: var(--focus-ink);
+  color: var(--i-text);
 }
 
 .focus-custom:focus-within {
-  background: var(--focus-selected);
+  background: rgb(255 255 255 / 0.08);
 }
 
 .focus-custom .ss-field {
@@ -1233,7 +1208,7 @@
   width: 100%;
   height: 22px;
   padding: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
   box-shadow: none;
   font-size: var(--type-label-size);
@@ -1246,79 +1221,74 @@
 .focus-custom .miro-field-input {
   padding: 0;
   text-align: center;
-  color: var(--focus-ink);
+  color: var(--i-text);
 }
 
 .focus-custom .miro-field-input::placeholder {
-  color: var(--focus-dim);
+  color: var(--i-dim);
   opacity: 1;
 }
 
 /* ── the one filled action ── */
 
 .notch-root .focus-page .focus-start {
-  height: 26px;
-  min-height: 26px;
-  padding: 0 9px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 11px;
   border-radius: 8px;
-  background: var(--focus-ink);
+  background: var(--i-text);
   color: #000;
   box-shadow: none;
-  font-size: 10px;
-  font-weight: 600;
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
   transition: opacity 140ms var(--ease-out-quint);
 }
 
 @media (hover: hover) {
   .notch-root .focus-page .focus-start:hover {
-    background: var(--focus-ink);
+    background: var(--i-text);
     opacity: 0.86;
   }
 }
 
 .notch-root .focus-page .focus-start:active {
   transform: none;
-  background: var(--focus-ink);
+  background: var(--i-text);
   opacity: 0.7;
 }
 
 /* Keyboard focus stays off-white — the accent has no place on this page. */
 .notch-root .focus-page button:focus-visible,
 .notch-root .focus-page input:focus-visible {
-  outline: 2px solid var(--focus-ink);
+  outline: 2px solid var(--i-text);
   outline-offset: 2px;
+  border-radius: 6px;
 }
 
-.notch-root .focus-page .focus-segment:focus-visible {
+.notch-root .focus-page .focus-start:focus-visible,
+.notch-root .focus-page .focus-end:focus-visible {
   border-radius: 8px;
-}
-
-.notch-root .focus-page .focus-reset:focus-visible {
-  border-radius: 11px;
-}
-
-.notch-root .focus-page .focus-start:focus-visible {
-  border-radius: 11px;
 }
 
 /* The input wears its own ring rather than the kit's accent one. */
 .notch-root .focus-page .focus-custom:has(.miro-field-input:focus-visible) {
-  outline: 2px solid var(--focus-ink);
+  outline: 2px solid var(--i-text);
   outline-offset: 2px;
 }
 
 /* ── the shell's chrome stands down for this page ──
 
-   The header gives the page its full 190px, and the tab rail floats over the
-   bottom so navigation is never lost. The page's 26px bottom padding is what
-   keeps the 3px session line clear of that rail (and of the shell's rounded
-   safe corner) instead of running through it. */
+   The header gives the page its full height, and the tab rail floats over the
+   bottom so navigation is never lost. The page's 30px bottom padding is what
+   keeps the control row clear of that rail (and of the shell's rounded safe
+   corner) instead of running through it. */
 .notch-root .island-expanded[data-page="focus"] .island-header {
   display: none;
 }
 
-/* The page's own padding is the whole rhythm on this page: the shell's
-   4px/16px would eat into the 6px top and 12px side insets. */
+/* The page's own padding is the whole rhythm here: the shell's 4px/16px would
+   eat into the 12px side inset the control row wants. */
 .notch-root .island-expanded[data-page="focus"] .island-page {
   padding: 0;
 }
@@ -1330,10 +1300,10 @@
   bottom: 0;
 }
 
-/* The rail floats over this page, so its keys take the page's off-white
-   focus ring too — the accent has no place here at all. */
+/* The rail floats over this page, so its keys take the page's off-white focus
+   ring too — the accent has no place here at all. */
 .notch-root .island-expanded[data-page="focus"] .island-tab:focus-visible {
-  outline: 2px solid #f5f5f6;
+  outline: 2px solid var(--i-text);
   outline-offset: 2px;
 }
 
@@ -1413,223 +1383,269 @@
 
 /* -------------------------------------------------------------- shelf */
 
-/* Shelf: a toolbar, then a two-up grid of holding tiles. The list scrolls
-   inside the page when it outgrows the island; a tile that lost its file
-   stays, dimmed, saying "Missing". */
+/* Shelf: a drop tray, not a dropzone. The empty page is a glyph and a
+   sentence on the island's own black — no dashed rectangle, no permanent
+   border. A drag brings the page's one accent (a 1px ring and a green glyph),
+   and it leaves with the drag.
+
+   Filled, it is a single-column list of 24px rows: the icon, the name leading
+   and ellipsised, the size at the right, and a remove key that only appears on
+   the row under the pointer or focus instead of sitting on the filename. A
+   file that moved away keeps its row, dimmed, reading "Missing". */
 .shelf-page {
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  gap: 6px;
+  gap: 4px;
   min-height: 0;
 }
 
-.shelf-grid,
-.todo-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+/* §12 — the prompt is the page itself, not a box drawn inside it. */
+.shelf-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 10px;
+  text-align: center;
+  transition:
+    background-color 160ms var(--ease-out-quint),
+    box-shadow 160ms var(--ease-out-quint);
 }
 
-.shelf-toolbar {
+.shelf-empty[data-active] {
+  background: rgb(255 255 255 / 0.03);
+  box-shadow: inset 0 0 0 1px var(--i-accent);
+}
+
+.shelf-empty-icon {
+  color: var(--i-dim);
+  transition: color 160ms var(--ease-out-quint);
+}
+
+.shelf-empty[data-active] .shelf-empty-icon {
+  color: var(--i-accent);
+}
+
+.shelf-empty-title {
+  color: var(--i-text);
+  font-size: var(--type-title-size);
+  font-weight: var(--type-title-weight);
+  letter-spacing: var(--type-title-tracking);
+  line-height: var(--type-title-leading);
+}
+
+.shelf-empty-hint {
+  color: var(--i-dim);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  line-height: var(--type-label-leading);
+}
+
+/* ── the bar: how many, and the one destructive verb ── */
+
+.shelf-bar {
+  flex: none;
+  height: 20px;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: var(--space-2);
-  flex: none;
-  min-height: 24px;
 }
 
 .shelf-count {
-  color: var(--text-tertiary);
+  min-width: 0;
+  color: var(--i-dim);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.shelf-drop {
-  margin-left: auto;
+/* A drag is live state, so it is the one place the accent appears here. */
+.shelf-count[data-drop] {
   color: var(--i-accent);
 }
 
 .shelf-clear {
-  margin-left: auto;
+  display: grid;
+  place-items: center;
+  height: 20px;
+  flex: none;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--i-dim);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  transition: color 140ms var(--ease-out-quint);
 }
 
-.shelf-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-content: start;
-  gap: 6px;
+@media (hover: hover) {
+  .shelf-clear:hover {
+    color: var(--i-text);
+  }
+}
+
+.shelf-clear:active {
+  color: var(--i-dim);
+}
+
+/* ── the list: one row height, so the eye runs down one column ── */
+
+.shelf-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   min-height: 0;
-  padding-bottom: 2px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
-.shelf-grid::-webkit-scrollbar {
+.shelf-list::-webkit-scrollbar {
   width: 4px;
 }
 
-.shelf-grid::-webkit-scrollbar-thumb {
+.shelf-list::-webkit-scrollbar-thumb {
   border-radius: 2px;
   background: rgb(255 255 255 / 0.16);
 }
 
-.shelf-tile {
-  position: relative;
-  min-width: 0;
-  border-radius: 10px;
-  background: rgb(255 255 255 / 0.055);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
-  transition: background-color 140ms ease-out;
+.shelf-row {
+  display: flex;
+  align-items: center;
+  flex: none;
+  border-radius: 6px;
+  transition: background-color 120ms var(--ease-out-quint);
 }
 
 @media (hover: hover) {
-  .shelf-tile:hover {
-    background: rgb(255 255 255 / 0.09);
+  .shelf-row:hover {
+    background: rgb(255 255 255 / 0.05);
   }
 }
 
-.shelf-tile[data-missing="true"] {
-  opacity: 0.45;
-}
-
-.shelf-tile-open {
+.shelf-open {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
-  padding: 7px 22px 7px 8px;
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 2px 0 6px;
   border: 0;
   border-radius: inherit;
   background: none;
   color: inherit;
   text-align: left;
-  min-width: 0;
 }
 
-.shelf-tile[data-missing="true"] .shelf-tile-open {
-  cursor: default;
-}
-
-.shelf-tile-icon {
+.shelf-icon {
   display: grid;
   place-items: center;
   flex: none;
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  background: rgb(255 255 255 / 0.07);
-  color: var(--i-text);
+  width: 14px;
+  height: 14px;
+  color: var(--i-dim);
+  transition: color 120ms var(--ease-out-quint);
 }
 
-.shelf-tile-icon svg {
+.shelf-icon svg {
   width: 13px;
   height: 13px;
 }
 
-.shelf-tile-text {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+@media (hover: hover) {
+  .shelf-row:hover .shelf-icon {
+    color: var(--i-text);
+  }
+}
+
+.shelf-name {
   flex: 1;
   min-width: 0;
-}
-
-/* 11px: a filename is information, not a heading; it still needs to lead. */
-.shelf-tile-name {
-  font-size: 11px;
-  font-weight: 550;
-  letter-spacing: -0.005em;
   color: var(--i-text);
+  font-size: var(--type-body-size);
+  font-weight: var(--type-body-weight);
+  letter-spacing: var(--type-body-tracking);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.shelf-tile-meta {
-  color: var(--text-tertiary);
+.shelf-meta {
+  flex: none;
+  max-width: 40%;
+  color: var(--i-dim);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.shelf-tile-remove {
-  position: absolute;
-  top: 3px;
-  right: 3px;
+.shelf-row[data-missing="true"] .shelf-name,
+.shelf-row[data-missing="true"] .shelf-icon {
+  color: var(--i-dim);
+}
+
+.shelf-row[data-missing="true"] .shelf-open {
+  cursor: default;
+}
+
+/* The × keeps a real 18px slot at the right end of every row, so revealing it
+   never shifts the name; it is always tabbable and always named. */
+.shelf-remove {
   display: grid;
   place-items: center;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-right: 2px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
-  background: rgb(0 0 0 / 0.55);
-  color: rgb(255 255 255 / 0.7);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--i-dim);
   opacity: 0;
   transition:
-    opacity 120ms ease-out,
-    background-color 120ms ease-out,
-    color 120ms ease-out;
+    opacity 120ms var(--ease-out-quint),
+    color 120ms var(--ease-out-quint);
 }
 
-.shelf-tile:hover .shelf-tile-remove,
-.shelf-tile:focus-within .shelf-tile-remove {
+.shelf-row:hover .shelf-remove,
+.shelf-row:focus-within .shelf-remove,
+.shelf-remove:focus-visible {
   opacity: 1;
 }
 
 @media (hover: hover) {
-  .shelf-tile-remove:hover {
-    background: rgb(0 0 0 / 0.8);
-    color: #fff;
+  .shelf-remove:hover {
+    color: var(--i-text);
   }
 }
 
-.shelf-tile-remove:active {
-  transform: scale(0.9);
+.shelf-remove:active {
+  opacity: 0.6;
 }
 
-/* Empty: the page reads as a drop well, and lights while a drag is over. */
-.shelf-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  height: 100%;
-  border: 1px dashed rgb(255 255 255 / 0.14);
-  border-radius: 12px;
-  text-align: center;
-  transition:
-    border-color 160ms ease-out,
-    background-color 160ms ease-out;
-}
+/* --------------------------------------------------------------- todo */
 
-.shelf-empty[data-active] {
-  border-color: var(--i-accent);
-  background: rgb(48 209 88 / 0.06);
-}
-
-.shelf-empty-icon {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  margin-bottom: 2px;
-  border-radius: 8px;
-  background: rgb(255 255 255 / 0.06);
-  color: var(--i-dim);
-}
-
-.shelf-empty-icon svg {
-  width: 14px;
-  height: 14px;
-}
-
-.shelf-empty-title {
-  color: var(--i-text);
-}
-
-.shelf-empty-hint {
-  color: var(--text-tertiary);
+.todo-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 /* --------------------------------------------------------------- todo */
@@ -1640,6 +1656,36 @@
   justify-content: flex-start;
   gap: 6px;
   min-height: 0;
+}
+
+/* Empty: a glyph and a sentence on the island's own black. */
+.todo-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  text-align: center;
+}
+
+.todo-empty-icon {
+  color: var(--i-dim);
+}
+
+.todo-empty-title {
+  color: var(--i-text);
+  font-size: var(--type-title-size);
+  font-weight: var(--type-title-weight);
+  letter-spacing: var(--type-title-tracking);
+  line-height: var(--type-title-leading);
+}
+
+.todo-empty-hint {
+  color: var(--i-dim);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
 }
 
 /* Add row: the input wears the kit's field skin; the + key matches the
@@ -1816,6 +1862,11 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  color: var(--i-text);
+  font-size: var(--type-body-size);
+  font-weight: var(--type-body-weight);
+  letter-spacing: var(--type-body-tracking);
+  line-height: var(--type-body-leading);
 }
 
 .todo-row[data-done="true"] .todo-title {
@@ -1826,12 +1877,18 @@
 
 .todo-due {
   flex: none;
-  color: var(--text-tertiary);
+  color: var(--i-dim);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
 }
 
 .todo-count {
   padding-left: 4px;
-  color: var(--text-tertiary);
+  color: var(--i-dim);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
 }
 
 /* -------------------------------------------------------------- usage */
@@ -2601,27 +2658,36 @@
 
 /* ----------------------------------------------------------- settings */
 
+/* Two groups, one 24px row height: what the notch machine does, and which
+   agents the Usage page shows. No row is a placeholder — the shortcut is a
+   footnote at the bottom, not a setting that cannot be changed. */
 .settings-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: 2px;
+}
+
+.settings-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: start;
   gap: var(--space-4);
-  padding-top: var(--space-1);
 }
 
-.settings-column {
+.settings-group {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: 6px;
   min-width: 0;
 }
 
 .settings-heading {
-  color: var(--text-tertiary);
-}
-
-.settings-hint {
-  color: var(--text-tertiary);
+  color: var(--i-dim);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  line-height: var(--type-label-leading);
 }
 
 .settings-row {
@@ -2629,52 +2695,72 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  min-height: 24px;
+  height: 24px;
 }
 
-.settings-row > span {
-  color: var(--text-secondary);
+.settings-label {
+  min-width: 0;
+  color: var(--i-text);
+  font-size: var(--type-body-size);
+  font-weight: var(--type-body-weight);
+  letter-spacing: var(--type-body-tracking);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
+/* The three speeds are one track with a white selected slot — the same
+   instrument as the timer's lengths, not an 18px button row floating in a
+   20px well. */
 .segmented {
   display: flex;
   align-items: center;
-  padding: 2px;
-  border-radius: var(--radius-sm);
-  background: rgb(var(--paper) / 0.06);
+  gap: 2px;
+  flex: none;
+  height: 24px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--i-surface);
 }
 
 .segmented button {
   height: 18px;
-  padding: 0 var(--space-1);
+  padding: 0 7px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 6px;
   background: transparent;
-  color: var(--text-tertiary);
+  color: var(--i-dim);
   font-size: var(--type-label-size);
   font-weight: var(--type-label-weight);
-  cursor: default;
+  letter-spacing: var(--type-label-tracking);
   transition:
-    background-color 140ms var(--ease-out-quint),
-    color 140ms var(--ease-out-quint);
+    background-color 160ms var(--ease-out-quint),
+    color 160ms var(--ease-out-quint);
+}
+
+@media (hover: hover) {
+  .segmented button:hover {
+    color: var(--i-text);
+  }
 }
 
 .segmented button[aria-pressed="true"] {
-  background: rgb(var(--paper) / 0.92);
-  color: var(--text-on-light);
+  background: var(--i-text);
+  color: #000;
 }
 
+/* 30×17: a switch you can hit without aiming, with the thumb on transform so
+   a quick double-toggle never jumps. */
 .switch {
   position: relative;
-  width: 26px;
-  height: 14px;
+  width: 30px;
+  height: 17px;
   flex: none;
   padding: 0;
   border: 0;
   border-radius: var(--radius-pill);
-  background: rgb(var(--paper) / 0.14);
-  cursor: default;
+  background: rgb(255 255 255 / 0.16);
+  transition: background-color 180ms var(--ease-out-quint);
 }
 
 .switch::after {
@@ -2682,42 +2768,70 @@
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 10px;
-  height: 10px;
+  width: 13px;
+  height: 13px;
   border-radius: 50%;
-  background: var(--text-secondary);
-  /* The thumb travels on transform, so a quick double-toggle never jumps. */
+  background: var(--i-text);
   transform: translateX(0);
   transition:
     transform 180ms var(--ease-out-quint),
-    background-color 180ms ease;
+    background-color 180ms var(--ease-out-quint);
 }
 
 .switch[aria-checked="true"] {
-  background: rgb(var(--accent) / 0.92);
+  background: var(--i-accent);
 }
 
 .switch[aria-checked="true"]::after {
-  transform: translateX(12px);
-  background: var(--ink);
+  transform: translateX(13px);
+  background: var(--i-fill);
 }
 
-.usage-toggles {
+/* Agents are chips that carry their own name: filled means "on the Usage
+   page", a hairline means hidden. One press target each. */
+.settings-chips {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  row-gap: var(--space-1);
-  gap: var(--space-2);
+  gap: 4px;
 }
 
-.usage-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
+.settings-chip {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  color: var(--i-dim);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  white-space: nowrap;
+  transition:
+    background-color 160ms var(--ease-out-quint),
+    box-shadow 160ms var(--ease-out-quint),
+    color 160ms var(--ease-out-quint);
 }
 
-.usage-toggle-mark {
-  color: var(--text-tertiary);
+.settings-chip[aria-pressed="true"] {
+  background: rgb(255 255 255 / 0.1);
+  box-shadow: none;
+  color: var(--i-text);
+}
+
+@media (hover: hover) {
+  .settings-chip:hover {
+    color: var(--i-text);
+  }
+}
+
+.settings-foot {
+  margin-top: auto;
+  color: var(--i-dim);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  line-height: var(--type-label-leading);
 }
 
 /* ------------------------------------------------------------- states */

@@ -2,9 +2,8 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { useModel } from "../../app/model";
 import { formatDue } from "../../app/format";
-import { CheckIcon, CloseIcon, PlusIcon } from "../../ui/icons";
+import { CheckIcon, CloseIcon, PlusIcon, TodoIcon } from "../../ui/icons";
 import { TextField } from "../../ui/kit";
-import { EmptyState } from "./EmptyState";
 
 /**
  * To-do. A real input adds on Enter or the + button (empty is refused);
@@ -12,6 +11,11 @@ import { EmptyState } from "./EmptyState";
  * on double-click. While any input is active the notch holds itself open and
  * focused — `notch_typing` keeps the Rust machine from walking it down
  * mid-sentence; blur releases.
+ *
+ * One shape: an add row at the top, then a list of 24px rows — the check
+ * leading, the title, the due date at the right, and a delete key that
+ * appears on the row you are on. Empty is a glyph and a sentence on the
+ * island's own black, no dashed box.
  */
 export function TodoPage() {
   const { snapshot, addTodo, toggleTodo, deleteTodo, renameTodo, setTyping } = useModel();
@@ -29,7 +33,6 @@ export function TodoPage() {
   const submit = () => {
     const clean = draft.trim();
     if (!clean) {
-      // Refuse quietly: nudge the field, keep the focus where typing was.
       rejected.current = true;
       inputRef.current?.classList.remove("miro-reject");
       void inputRef.current?.offsetWidth;
@@ -53,8 +56,6 @@ export function TodoPage() {
     const clean = editDraft.trim();
     if (clean) renameTodo(editingId, clean);
     setEditingId(null);
-    // The edit field unmounts on commit, so its blur never fires: release
-    // the typing hold here or the notch stays held open afterwards.
     setTyping(false);
     editRef.current?.blur();
   };
@@ -66,7 +67,6 @@ export function TodoPage() {
     }
   };
 
-  // The newest task leads; completed ones keep their place below.
   const rows = [...todo].sort((a, b) => {
     if (a.done !== b.done) return a.done ? 1 : -1;
     return 0;
@@ -74,7 +74,6 @@ export function TodoPage() {
 
   useEffect(
     () => () => {
-      // Leaving the page releases the hold even on an abrupt unmount.
       setTyping(false);
     },
     [setTyping],
@@ -106,10 +105,11 @@ export function TodoPage() {
       </div>
 
       {todo.length === 0 ? (
-        <EmptyState
-          title="Nothing yet"
-          hint="Type above and press Enter."
-        />
+        <div className="todo-empty">
+          <TodoIcon size={20} className="todo-empty-icon" aria-hidden="true" />
+          <p className="todo-empty-title">Nothing yet</p>
+          <p className="todo-empty-hint">Type above and press Enter.</p>
+        </div>
       ) : (
         <>
           <ul className="todo-list">
@@ -145,7 +145,7 @@ export function TodoPage() {
                   />
                 ) : (
                   <span
-                    className="todo-title t-body"
+                    className="todo-title"
                     onDoubleClick={() => startEdit(item.id, item.title)}
                     title="Double-click to edit"
                   >
@@ -154,7 +154,7 @@ export function TodoPage() {
                 )}
 
                 {item.dueAt !== null && editingId !== item.id ? (
-                  <span className="todo-due t-meta tnum">{formatDue(item.dueAt)}</span>
+                  <span className="todo-due">{formatDue(item.dueAt)}</span>
                 ) : null}
 
                 <button
@@ -170,7 +170,7 @@ export function TodoPage() {
             ))}
           </ul>
 
-          <p className="t-meta todo-count tnum">
+          <p className="todo-count">
             {open} open · {done} done
           </p>
         </>

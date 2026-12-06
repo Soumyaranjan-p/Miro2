@@ -50,7 +50,7 @@ values.
 
 | Step | Size | Weight | Leading | Tracking | Use |
 |---|---|---|---|---|---|
-| Display | 19px | 600 | 1.05 | -0.02em | timer, water amount, usage percent |
+| Display | 19px | 600 | 1.05 | -0.02em | water amount, usage percent |
 | Title | 15px | 600 | 1.2 | -0.015em | track title, glance percentages |
 | Body | 12px | 450 | 1.35 | 0 | artist, rows, state copy |
 | Label | 10px | 560 | 1.2 | 0.01em | meta, clock, buttons, captions |
@@ -75,15 +75,26 @@ the clock gutter is 44px. No ad-hoc pixel gaps.
 - Depth comes from a rim and offset shadow on the raised layer; no hard offset
   blocks, no colored glow except the live-state dot.
 
-## Rings — water and the timer
+## Rings — water
 
-Water and Focus each lead with one ring: 68px / 6px stroke for intake, 96px /
-5px stroke for the countdown, round caps, the number at the centre (percent in
-the Title step, time in the Display step, tabular). The water arc is a spring
-value, so a pour that lands mid-sweep continues from where the arc is; the
-timer arc is painted from the clock itself with a 250 ms linear ease, because a
-spring would fight a countdown. The goal is set in a card (raised fill, 14px
-radius, inset hairline) that never shares the page with the ring.
+Water leads with one ring: 68px / 6px stroke for intake, round caps, the
+percentage at the centre in the Title step, tabular. The arc is a spring value,
+so a pour that lands mid-sweep continues from where the arc is. The goal is set
+in a card (raised fill, 14px radius, inset hairline) that never shares the page
+with the ring.
+
+## Focus — the timer is the page
+
+No ring, no dial, no progress bar: the countdown is the whole surface, and it
+is the one number allowed above the type scale — 40px / 300, tabular, -0.03em.
+Everything else on the page is the Label step, in the island's three colours
+(off-white, gray, one raised slot); hover and press are opacity steps, and the
+accent never appears. The header stands down and the tab rail floats, so the
+number has nothing beside it. State and today's count share one line under the
+clock. One 28px control row holds the length picker and the session keys at the
+same height and radius; the picker disables while a session is live, because a
+length picked mid-session only applies to the next one, and `End` names the verb
+the old `↺` key hid behind two.
 
 ## Icons
 
@@ -131,6 +142,28 @@ columns are `1.1fr 1fr`, the dial fills its height and the four type steps do
 the rest; a single provider takes the page whole. The arc is the one place a
 CSS transition (800ms) replaces a spring: a new level is an interpolation of
 a value that is already settled, not something thrown.
+
+## Shelf — a drop tray, not a dropzone
+
+The empty shelf is a glyph and a sentence on the island's black: no dashed
+rectangle, no permanent border. A drag brings the page's one accent — a 1px
+ring and a green glyph — and it leaves with the drag. Filled, the shelf is a
+single-column list of 24px rows: the icon, the name leading and ellipsised,
+the size at the right, and a remove key that appears only on the row under the
+pointer or focus, so the shelf never puts a control on top of a filename. A
+file that moved away keeps its row, dimmed, reading `Missing`.
+
+## Settings — only what changes something
+
+Two groups, one 24px row height: the notch machine's session prefs, and the
+agents the Usage page shows. Auto-hide is the same white-slot segmented track
+the timer uses for lengths; switches are 30×17 so they can be hit without
+aiming; usage is a row of name chips — filled when the agent is shown,
+hairline when hidden — one press target each, instead of a switch per agent
+with a stray initial beside it. The Ctrl+Alt+N shortcut is a footnote under
+the columns rather than a row that looks like a setting. Rows that only held
+local state (Minimal notch, Clock & date) are gone: a switch that changes
+nothing is worse than no switch.
 
 ## Transient states — overlays, never sections
 

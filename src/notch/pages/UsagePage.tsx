@@ -8,7 +8,8 @@ import type { UsageState, UsageWindow } from "../../ipc/types";
 import { AIUsageTab, type UsageAgent } from "./AIUsageTab";
 import { EmptyState } from "./EmptyState";
 
-const PROVIDER_NAMES: Record<string, string> = {
+/** One source of provider names: Settings lists the same agents as chips. */
+export const PROVIDER_NAMES: Record<string, string> = {
   zcode: "Zcode",
   opencode: "OpenCode",
   claude: "Claude Code",

@@ -1,24 +1,23 @@
 import { useEffect, useState } from "react";
 
-import { useModel } from "../../app/model";
 import {
+  getAgentsState,
   getUsageSettings,
   isTauri,
   notchPrefsGet,
   notchPrefsSet,
+  setAgentsEnabled,
   setUsageSettings,
 } from "../../ipc/client";
 import { mockUsageSettings } from "../../ipc/mock";
 import type { UsageSettings } from "../../ipc/types";
 import { ISLAND_CONFIG } from "../islandConfig";
+import { PROVIDER_NAMES } from "./UsagePage";
 
-const USAGE_PROVIDERS: Array<{ id: string; name: string }> = [
-  { id: "zcode", name: "Zcode" },
-  { id: "opencode", name: "OpenCode" },
-  { id: "claude", name: "Claude Code" },
-  { id: "codex", name: "Codex" },
-  { id: "devin", name: "Devin" },
-];
+/** Same names, same order as the Usage page: a chip is that page's agent. */
+const USAGE_PROVIDERS: Array<{ id: string; name: string }> = Object.entries(
+  PROVIDER_NAMES,
+).map(([id, name]) => ({ id, name }));
 
 /** Auto-hide speeds for the collapsed → sliver sink, in ms. */
 const HIDE_SPEEDS: Array<{ label: string; ms: number }> = [
@@ -49,22 +48,35 @@ function Switch({
 }
 
 /**
- * Settings, in the notch. Miro is dark-only — there is no theme row. The
- * notch-machine preferences (fullscreen hiding, auto-hide speed) reach the
- * Rust side through `notch_prefs_set`; the Ctrl+Alt+N escape hatch is
- * registered in Rust and only hinted at here.
+ * Settings, in the notch, and only what changes something. Miro is dark-only —
+ * there is no theme row, and no row here is a placeholder: the notch's session
+ * prefs reach the Rust side through `notch_prefs_set`, and the AI usage chips
+ * write through `setUsageSettings`. The Ctrl+Alt+N escape hatch is registered
+ * in Rust, so it is a footnote under the columns rather than a row that looks
+ * like a setting.
+ *
+ * Two groups, one 24px row height. Auto-hide is the same white-slot segmented
+ * track the timer uses for lengths; usage is a row of name chips — one press
+ * target per agent, filled when it shows on the Usage page, hairline when it
+ * does not, instead of a switch per agent with a stray initial beside it.
  */
 export function SettingsPage() {
-  const { snapshot } = useModel();
-  const [minimal, setMinimal] = useState(snapshot.notch.minimal);
-  const [showClockDate, setShowClockDate] = useState(
-    snapshot.notch.showClockDate,
-  );
   const [hideOnFullscreen, setHideOnFullscreen] = useState(true);
   const [autoHideDelayMs, setAutoHideDelayMs] = useState<number>(
     ISLAND_CONFIG.hideDelay,
   );
   const [usage, setUsage] = useState<UsageSettings>({ providers: {} });
+  const [agentsOn, setAgentsOn] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getAgentsState().then((loaded) => {
+      if (!cancelled) setAgentsOn(loaded.enabled);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -114,78 +126,78 @@ export function SettingsPage() {
     void notchPrefsSet(next, autoHideDelayMs);
   };
 
+  /* Off removes Miro's hook from every agent's config; on puts it back. The
+     app does the file work, so this switch is the whole setup. */
+  const chooseAgents = () => {
+    const next = !agentsOn;
+    setAgentsOn(next);
+    void setAgentsEnabled(next).then((state) => setAgentsOn(state.enabled));
+  };
+
   return (
     <div className="page settings-page">
-      <div className="settings-column">
-        <p className="settings-heading t-label">Notch</p>
-        <div className="settings-row">
-          <span className="t-body">Hide in fullscreen apps</span>
-          <Switch
-            label="Hide in fullscreen apps"
-            checked={hideOnFullscreen}
-            onChange={chooseHideOnFullscreen}
-          />
-        </div>
-        <div className="settings-row">
-          <span className="t-body">Auto-hide delay</span>
-          <div className="segmented" role="group" aria-label="Auto-hide delay">
-            {HIDE_SPEEDS.map((speed) => (
-              <button
-                key={speed.label}
-                type="button"
-                aria-pressed={autoHideDelayMs === speed.ms}
-                onClick={() => chooseHideSpeed(speed.ms)}
-              >
-                {speed.label}
-              </button>
-            ))}
+      <div className="settings-grid">
+        <section className="settings-group" aria-labelledby="settings-notch">
+          <p className="settings-heading" id="settings-notch">
+            Notch
+          </p>
+          <div className="settings-row">
+            <span className="settings-label">Hide in fullscreen apps</span>
+            <Switch
+              label="Hide in fullscreen apps"
+              checked={hideOnFullscreen}
+              onChange={chooseHideOnFullscreen}
+            />
           </div>
-        </div>
-        <div className="settings-row">
-          <span className="t-body">Ctrl + Alt + N</span>
-          <span className="t-label settings-hint">hide / show notch</span>
-        </div>
-        <div className="settings-row">
-          <span className="t-body">Minimal notch</span>
-          <Switch
-            label="Minimal notch"
-            checked={minimal}
-            onChange={() => setMinimal((value) => !value)}
-          />
-        </div>
-      </div>
+          <div className="settings-row">
+            <span className="settings-label">Auto-hide</span>
+            <div className="segmented" role="group" aria-label="Auto-hide delay">
+              {HIDE_SPEEDS.map((speed) => (
+                <button
+                  key={speed.label}
+                  type="button"
+                  aria-pressed={autoHideDelayMs === speed.ms}
+                  onClick={() => chooseHideSpeed(speed.ms)}
+                >
+                  {speed.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
 
-      <div className="settings-column">
-        <p className="settings-heading t-label">Behaviour</p>
-        <div className="settings-row">
-          <span className="t-body">Clock &amp; date</span>
-          <Switch
-            label="Clock and date"
-            checked={showClockDate}
-            onChange={() => setShowClockDate((value) => !value)}
-          />
-        </div>
-        <div className="settings-row">
-          <span className="t-body">AI usage</span>
-          <div className="usage-toggles">
+        <section className="settings-group" aria-labelledby="settings-usage">
+          <p className="settings-heading" id="settings-usage">
+            AI usage
+          </p>
+          <div className="settings-row">
+            <span className="settings-label">Agent requests</span>
+            <Switch
+              label="Ask me in Miro when an agent needs permission"
+              checked={agentsOn}
+              onChange={chooseAgents}
+            />
+          </div>
+          <div className="settings-chips">
             {USAGE_PROVIDERS.map(({ id, name }) => {
               const enabled = (usage.providers[id] ?? { enabled: true }).enabled;
               return (
-                <span key={id} className="usage-toggle" title={`${name} usage`}>
-                  <Switch
-                    label={`${name} usage`}
-                    checked={enabled}
-                    onChange={() => toggleProvider(id)}
-                  />
-                  <span className="t-meta usage-toggle-mark" aria-hidden="true">
-                    {name.charAt(0)}
-                  </span>
-                </span>
+                <button
+                  key={id}
+                  type="button"
+                  className="settings-chip"
+                  aria-pressed={enabled}
+                  onClick={() => toggleProvider(id)}
+                >
+                  {name}
+                </button>
               );
             })}
           </div>
-        </div>
+        </section>
       </div>
+
+      <p className="settings-foot">Ctrl + Alt + N hides the notch</p>
     </div>
   );
 }
