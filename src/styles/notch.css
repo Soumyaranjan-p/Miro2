@@ -1837,29 +1837,31 @@
 /* -------------------------------------------------------------- usage */
 
 /* Fuel, not a progress bar: an agent's allowance is a tank that drains, so
-   the tab reads like a car's gauge — E to F, ticks, a needle — and asks the
-   one question worth a glance: which tank is emptiest. Sand is the usage hue
+   the tab reads like a car's gauge — E to F, a needle — and asks the one
+   question worth a glance: which tank is emptiest. Sand is the usage hue
    (--color-ai); amber appears only under 20% left.
 
-   The notch is a hard 400×210 and this page is 368×146, so nothing here is
-   allowed to overflow: the two columns never fold (a 480px breakpoint would
-   fire forever at 400px), dials fill whatever their column and row leave,
-   and the type scales from the page's own inline size (cqw). */
+   The notch is fixed at 420×190, so nothing here scales with the page: two
+   columns, one dial filling its height, 22px rows, and the four type steps
+   doing the rest. */
 .usage-page {
   display: grid;
-  grid-template-columns: 1.1fr 1fr;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
   align-items: stretch;
   gap: 14px;
   padding: 6px 16px 8px;
   overflow: hidden;
-  container-type: inline-size;
+}
+
+/* One provider: the dial takes the page instead of leaving half of it black. */
+.usage-page[data-solo="true"] {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .usage-lead {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
   min-width: 0;
   min-height: 0;
   height: 100%;
@@ -1867,8 +1869,16 @@
   border-right: 1px solid var(--hairline);
 }
 
-/* The dial takes every pixel the warning line and the readout do not. */
+.usage-page[data-solo="true"] .usage-lead {
+  padding-right: 0;
+  border-right: 0;
+}
+
+/* The dial takes every pixel the warning line and the reset do not. The gauge
+   fills its height and letterboxes inside the column — which is where a
+   semicircle belongs — instead of being crushed into the leftover. */
 .usage-dial {
+  position: relative;
   display: grid;
   flex: 1 1 0;
   place-items: center;
@@ -1877,58 +1887,81 @@
   min-height: 0;
 }
 
-/* The warning keeps its own line whether or not it is lit, so a tank running
-   dry never reflows the page — it only fades in. */
+/* The warning keeps its line whether or not it is lit, so a tank running dry
+   never reflows the page; the text only exists when it is true, so a screen
+   reader never hears it for a healthy tank. */
 .usage-lead-flag {
   flex: none;
+  height: 11px;
+  margin: 0;
   color: var(--color-ai-alert);
-  font-size: 9px;
-  font-size: clamp(8px, 2.7cqw, 10px);
-  font-weight: 650;
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
   line-height: 11px;
   letter-spacing: 0.09em;
   text-transform: uppercase;
   white-space: nowrap;
-  opacity: 0;
-  transition: opacity 200ms var(--ease-linear);
 }
 
-.usage-lead[data-low] .usage-lead-flag {
-  opacity: 1;
-}
-
-.usage-grid {
+/* The number lives in the belly of the arc: one object, not a gauge with
+   three labels stacked under it. */
+.usage-read {
+  position: absolute;
+  right: 0;
+  bottom: 23%;
+  left: 0;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  /* Rows share the height instead of stacking past it: two agents or five,
-     the dials shrink rather than scroll. */
-  grid-auto-rows: minmax(0, 1fr);
-  column-gap: 8px;
-  row-gap: 8px;
-  min-width: 0;
-  min-height: 0;
+  justify-items: center;
+  gap: 1px;
 }
 
-.usage-cell {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  min-width: 0;
-  min-height: 0;
+.usage-figure {
+  color: var(--text-primary);
+  font-size: var(--type-display-size);
+  font-weight: var(--type-display-weight);
+  line-height: 1;
+  letter-spacing: var(--type-display-tracking);
 }
 
-/* Past three small tanks a dial grid stops being readable — the arc becomes a
-   speck — so the column switches to a ranked list: the same gauge reduced to
-   its arc, then name and number. Rows take 22px each, five of them for the
-   six agents the notch can ever show. */
+.usage-pct {
+  margin-left: 1px;
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: 0;
+}
+
+.usage-name {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  line-height: var(--type-label-leading);
+  letter-spacing: var(--type-label-tracking);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.usage-reset {
+  flex: none;
+  margin: 2px 0 0;
+  color: var(--text-tertiary);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  line-height: var(--type-label-leading);
+  letter-spacing: var(--type-label-tracking);
+  white-space: nowrap;
+}
+
+.usage-reset[data-low] {
+  color: var(--color-ai-alert);
+}
+
+/* Ranked rows: one agent is a line, five fill the column. The order is the
+   urgency, so no row needs an axis or a second number. */
 .usage-list {
   display: grid;
-  /* Five rows is the most this column can hold (six agents, the lead is one
-     of them), so 22px rows fit with room to spare: 5 × 22 = 110 of the
-     column's 132. A shorter list centres instead of stretching its rows. */
-  grid-auto-rows: minmax(0, 22px);
+  grid-auto-rows: 22px;
   align-content: center;
   min-width: 0;
   min-height: 0;
@@ -1938,9 +1971,8 @@
 .usage-row {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-height: 0;
-  padding: 0 2px;
 }
 
 .usage-row-name {
@@ -1949,18 +1981,20 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: clamp(9px, 3.1cqw, 11px);
-  font-weight: 600;
   color: var(--text-secondary);
+  font-size: var(--type-body-size);
+  font-weight: var(--type-body-weight);
+  line-height: 1;
 }
 
 .usage-row-value {
   flex: none;
-  font-size: clamp(9.5px, 3.2cqw, 11.5px);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  font-variant-numeric: tabular-nums;
   color: var(--text-primary);
+  font-size: var(--type-body-size);
+  font-weight: var(--type-title-weight);
+  line-height: 1;
+  letter-spacing: var(--type-title-tracking);
+  font-variant-numeric: tabular-nums;
 }
 
 .usage-row-value[data-low] {
@@ -1970,26 +2004,39 @@
 .usage-row-pct {
   margin-left: 1px;
   font-size: 0.8em;
-  font-weight: 600;
+  font-weight: var(--type-label-weight);
+}
+
+/* When it comes back, on every row — not only in a hover tooltip, and short
+   enough that the name keeps its width. */
+.usage-row-reset {
+  flex: none;
+  width: 26px;
+  color: var(--text-tertiary);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  line-height: 1;
+  letter-spacing: var(--type-label-tracking);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
 }
 
 /* ---------- the dial ---------- */
 
-/* No fixed dial sizes: the SVG fills its cell and letterboxes inside the box
-   the layout gives it (preserveAspectRatio meet), so the same component is a
-   hero dial on one screen and a thumbnail on another. */
+/* One ratio, one mark: the arc, with E and F at its ends. The ticks were a
+   smudge at this size, and a needle would strike through the number that
+   now sits inside the dial. */
 .fuel {
   display: block;
-  width: 100%;
-  height: auto;
-  max-height: 100%;
-  flex: 0 1 auto;
   min-width: 0;
   min-height: 0;
 }
 
 .usage-dial .fuel {
   height: 100%;
+  width: auto;
+  max-width: 100%;
 }
 
 .fuel-track {
@@ -2015,126 +2062,18 @@
   stroke: var(--color-ai-alert);
 }
 
-.fuel-tick {
-  stroke: var(--text-tertiary);
-  stroke-width: 1;
-  stroke-linecap: round;
-}
-
-.fuel-turn {
-  transform-box: view-box;
-  transform-origin: 60px 60px;
-  transition: transform 800ms cubic-bezier(0.3, 0.7, 0.2, 1);
-}
-
-.fuel-needle {
-  stroke: var(--text-primary);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  /* Hairline stays a hairline when the small dial is scaled down. */
-  vector-effect: non-scaling-stroke;
-}
-
-.fuel-hub {
-  fill: var(--text-primary);
-}
-
 .fuel-corner {
-  fill: var(--text-tertiary);
+  fill: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 600;
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
 }
 
-.fuel[data-size="sm"] .fuel-corner {
-  font-size: 16px;
-}
-
-/* The list row's arc: 20px wide, no needle, no ticks, no E/F. */
+/* The row's arc: 20px wide, no needle, no E/F. */
 .fuel[data-size="micro"] {
   flex: none;
   width: 20px;
   height: 12px;
-}
-
-/* ---------- readout ---------- */
-
-.fuel-read {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 0;
-  margin: 0;
-  line-height: 1.15;
-  text-align: center;
-}
-
-.fuel-figure {
-  white-space: nowrap;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-
-.fuel-read[data-size="lg"] .fuel-figure {
-  font-size: 24px;
-  font-size: clamp(18px, 6.6cqw, 26px);
-  line-height: 1;
-}
-
-.fuel-read[data-size="sm"] .fuel-figure {
-  font-size: 13px;
-  font-size: clamp(11px, 3.9cqw, 14px);
-  line-height: 1;
-}
-
-.fuel-pct {
-  margin-left: 1px;
-  font-weight: 600;
-  letter-spacing: 0;
-}
-
-.fuel-read[data-size="lg"] .fuel-pct {
-  font-size: 11px;
-  font-size: clamp(9px, 3.2cqw, 12px);
-}
-
-.fuel-read[data-size="sm"] .fuel-pct {
-  font-size: 8px;
-  font-size: clamp(7px, 2.4cqw, 9px);
-}
-
-.fuel-name {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
-}
-
-.fuel-read[data-size="lg"] .fuel-name {
-  margin-top: 2px;
-  font-size: 11.5px;
-  font-size: clamp(10px, 3.4cqw, 12.5px);
-  color: var(--text-primary);
-}
-
-.fuel-read[data-size="sm"] .fuel-name {
-  margin-top: 1px;
-  font-size: 10.5px;
-  font-size: clamp(9px, 3.1cqw, 11px);
-  color: var(--text-secondary);
-}
-
-.fuel-eta {
-  margin-top: 1px;
-  font-size: 10.5px;
-  font-size: clamp(9.5px, 3.1cqw, 11.5px);
-  color: var(--text-tertiary);
-  white-space: nowrap;
-}
-
-.fuel-eta[data-low] {
-  color: var(--color-ai-alert);
 }
 
 /* ------------------------------------------------------------- widgets */
@@ -2805,7 +2744,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .fuel-value,
-  .fuel-turn,
   .stat-meter-fill {
     transition-duration: 0.01ms;
   }

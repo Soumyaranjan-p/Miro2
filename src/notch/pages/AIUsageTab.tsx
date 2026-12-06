@@ -1,16 +1,25 @@
 /**
  * AI usage as a fuel tank. An agent's allowance is not a progress bar that
- * fills up — it is a tank that drains, so the tab reads like a car's gauge:
- * E to F, ticks, a needle, sand for fuel and amber for nearly dry. The
- * emptiest tank leads at full size; the rest sit in a quiet grid beside it.
+ * fills up — it is a tank that drains, so the page reads like a car's gauge:
+ * E to F, sand for fuel and amber for nearly dry.
+ *
+ * The dial has no needle: the number sits in the belly of the arc, and a
+ * needle sweeping 180° would strike through it at every mid value. The arc
+ * and its E/F ends carry the level; the number says how much.
+ *
+ * The emptiest tank leads as one dial with its percentage inside the arc; the
+ * rest are ranked rows (arc, name, number, reset), so one agent is a line on
+ * the page rather than a lonely thumbnail beside an empty cell.
  */
 
 export interface UsageAgent {
   name: string;
   /** Percent of the allowance still available, 0–100. */
   left: number;
-  /** Short "when does it come back" note, e.g. "refills in 24m". */
+  /** "when does it come back", e.g. "resets in 24m" — the lead's own line. */
   eta?: string;
+  /** The same reset compressed for a row, e.g. "2d". */
+  shortEta?: string;
   /** Hover detail the glance surface leaves out. */
   detail?: string;
 }
@@ -22,36 +31,23 @@ export interface UsageAgent {
  */
 const ARC_LENGTH = Number((Math.PI * 48).toFixed(3));
 const TRACK_PATH = "M12 60 A48 48 0 0 1 108 60";
-const TICKS = [0, 45, 90, 135, 180];
+
+const LOW_TANK = 20;
 
 function clampLeft(value: number): number {
   return Math.min(100, Math.max(0, value));
 }
-
-/** A point on the dial at `degrees` from the E end, radius out from (60, 60). */
-function polar(degrees: number, radius: number) {
-  const rad = (degrees * Math.PI) / 180;
-  return { x: 60 - radius * Math.cos(rad), y: 60 - radius * Math.sin(rad) };
-}
-
-const TICK_LINES = TICKS.map((degrees) => ({
-  degrees,
-  from: polar(degrees, 56),
-  to: polar(degrees, 60),
-}));
-
-const LOW_TANK = 20;
 
 export function FuelGauge({
   value,
   size,
 }: {
   value: number;
-  size: "lg" | "sm" | "micro";
+  size: "lg" | "micro";
 }) {
   const left = clampLeft(value);
   // The micro arc is this gauge with everything but the arc dropped: at 20px
-  // wide a needle, ticks and E/F labels are noise, but the fill still reads.
+  // wide a needle and the E/F ends are noise, but the fill still reads.
   const bare = size === "micro";
 
   return (
@@ -71,23 +67,6 @@ export function FuelGauge({
       />
       {bare ? null : (
         <>
-          {TICK_LINES.map(({ degrees, from, to }) => (
-            <line
-              key={degrees}
-              className="fuel-tick"
-              x1={from.x}
-              y1={from.y}
-              x2={to.x}
-              y2={to.y}
-            />
-          ))}
-          <g
-            className="fuel-turn"
-            style={{ transform: `rotate(${(-90 + left * 1.8).toFixed(2)}deg)` }}
-          >
-            <line className="fuel-needle" x1="60" y1="60" x2="60" y2="24" />
-          </g>
-          <circle className="fuel-hub" cx="60" cy="60" r="3" />
           <text className="fuel-corner" x="9" y="71">
             E
           </text>
@@ -100,39 +79,35 @@ export function FuelGauge({
   );
 }
 
-function GaugeRead({ agent, size }: { agent: UsageAgent; size: "lg" | "sm" }) {
+/** The lead's readout, seated in the belly of the arc: one object, not a dial
+    with three labels stacked under it. */
+function LeadRead({ agent }: { agent: UsageAgent }) {
   const left = Math.round(clampLeft(agent.left));
-  const low = left < LOW_TANK;
 
   return (
-    <p className="fuel-read" data-size={size}>
-      <span className="fuel-figure tnum">
+    <span className="usage-read">
+      <span className="usage-figure tnum">
         {left}
-        <span className="fuel-pct">%</span>
+        <span className="usage-pct">%</span>
       </span>
-      <span className="fuel-name">{agent.name}</span>
-      {size === "lg" && agent.eta ? (
-        <span className="fuel-eta" data-low={low || undefined}>
-          {agent.eta}
-        </span>
-      ) : null}
-    </p>
+      <span className="usage-name">{agent.name}</span>
+    </span>
   );
 }
 
-/** One line of the dense list: arc, name, number. The order carries urgency. */
+/** One line of the ranking: arc, name, number, and when it comes back. */
 function UsageRow({ agent }: { agent: UsageAgent }) {
   const left = Math.round(clampLeft(agent.left));
-  const low = left < LOW_TANK;
 
   return (
     <div className="usage-row" title={agent.detail}>
       <FuelGauge value={agent.left} size="micro" />
       <span className="usage-row-name">{agent.name}</span>
-      <span className="usage-row-value" data-low={low || undefined}>
+      <span className="usage-row-value" data-low={left < LOW_TANK || undefined}>
         {left}
         <span className="usage-row-pct">%</span>
       </span>
+      <span className="usage-row-reset">{agent.shortEta ?? ""}</span>
     </div>
   );
 }
@@ -144,44 +119,40 @@ export function AIUsageTab({ agents }: { agents: UsageAgent[] }) {
   const ranked = [...agents].sort((a, b) => a.left - b.left);
   const lead = ranked[0];
   const rest = ranked.slice(1);
-  // Three small dials is the most this column can hold and stay legible; past
-  // that the same ranking is better served by rows than by thumbnails.
-  const dense = rest.length > 3;
+  const low = lead.left < LOW_TANK;
 
   return (
-    <div className="page usage-page">
+    <div
+      className="page usage-page"
+      data-solo={rest.length === 0 ? "true" : undefined}
+    >
       <section
         className="usage-lead"
-        data-low={lead.left < LOW_TANK || undefined}
+        data-low={low || undefined}
         title={lead.detail}
+        aria-label={`${lead.name}, ${Math.round(clampLeft(lead.left))}% left${
+          lead.eta ? `, ${lead.eta}` : ""
+        }`}
       >
-        <span className="usage-lead-flag">Running low</span>
+        <p className="usage-lead-flag">{low ? "Running low" : null}</p>
         <div className="usage-dial">
           <FuelGauge value={lead.left} size="lg" />
+          <LeadRead agent={lead} />
         </div>
-        <GaugeRead agent={lead} size="lg" />
+        {lead.eta ? (
+          <p className="usage-reset" data-low={low || undefined}>
+            {lead.eta}
+          </p>
+        ) : null}
       </section>
 
-      {dense ? (
+      {rest.length > 0 ? (
         <div className="usage-list">
           {rest.map((agent, i) => (
             <UsageRow key={`${agent.name}-${i}`} agent={agent} />
           ))}
         </div>
-      ) : (
-        <div className="usage-grid">
-          {rest.map((agent, i) => (
-            <div
-              key={`${agent.name}-${i}`}
-              className="usage-cell"
-              title={agent.detail}
-            >
-              <FuelGauge value={agent.left} size="sm" />
-              <GaugeRead agent={agent} size="sm" />
-            </div>
-          ))}
-        </div>
-      )}
+      ) : null}
     </div>
   );
 }
