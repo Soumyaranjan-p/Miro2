@@ -1,141 +1,89 @@
-import type { CSSProperties } from "react";
-
-import { useModel } from "../../app/model";
-
-const GB = 1_000_000_000;
+import { formatDuration, formatLiters } from "../../app/format";
+import { focusRemaining, useModel } from "../../app/model";
 
 const monthFmt = new Intl.DateTimeFormat("en-GB", { month: "long" });
-const yearFmt = new Intl.DateTimeFormat("en-GB", { year: "numeric" });
+const dateFmt = new Intl.DateTimeFormat("en-GB", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+});
 
 /** Monday-first; Windows' own calendar and the en-GB date agree on it. */
 const WEEK_LEADS = ["M", "T", "W", "T", "F", "S", "S"];
 
-const pct = (ratio: number) => `${Math.round(Math.min(1, Math.max(0, ratio)) * 100)}%`;
-
 /**
- * Widgets is the glance view: two cards in the shell's full 190px — the
- * calendar fills the left column on its own, the machine's three meters
- * (CPU, RAM, disk) the right. The header stands down on this page so
- * the grid gets every pixel; each card clips its own content, so nothing
- * crosses the window's width or height. Cards that have a page open it.
+ * Widgets is the glance: your day, not the machine's. The left zone is the
+ * session — time left, state, round dots — with water and the next task as
+ * two digest rows beneath; the right zone is the month, always six rows, so
+ * the page never reflows between months, with today the only filled cell.
+ * The header stands down here, so the date is written out beside the month.
+ *
+ * CPU, RAM and disk are not repeated on this page: they are the System page,
+ * and two of eight tabs saying the same numbers is one tab too many.
  */
 export function WidgetsPage() {
-  const { system, clock } = useModel();
+  const { snapshot, clock } = useModel();
+  const { focus, water, todo } = snapshot;
 
-  const ramRatio = system
-    ? system.ramUsedBytes / Math.max(1, system.ramTotalBytes)
-    : 0;
-  const diskRatio = system
-    ? system.diskUsedBytes / Math.max(1, system.diskTotalBytes)
-    : 0;
-  const hot = Boolean(
-    system &&
-      (system.cpuPercent / 100 > 0.9 || ramRatio > 0.9 || diskRatio > 0.9),
-  );
+  const idle = !focus.running && focus.pausedMs === 0;
+  const time = formatDuration(idle ? focus.totalMs : focusRemaining(focus));
+  const state = focus.running ? "Focusing" : idle ? "Ready" : "Paused";
+  const rounds = Math.max(1, focus.roundsTotal);
+
+  const waterValue =
+    water.goalMl === null
+      ? water.todayMl > 0
+        ? `${formatLiters(water.todayMl)} L`
+        : "No goal set"
+      : `${formatLiters(water.todayMl)} / ${formatLiters(water.goalMl)} L`;
+
+  const nextTask = todo.find((item) => !item.done);
 
   return (
     <div className="page widgets-page">
-      <section
-        className="widget-card widget-calendar"
-        aria-label={`Calendar, ${monthFmt.format(clock)} ${yearFmt.format(clock)}`}
-      >
-        <WidgetHead
-          title={monthFmt.format(clock)}
-          note={yearFmt.format(clock)}
-        />
-        <MonthGrid date={clock} />
-      </section>
+      <section className="widget-zone" aria-label="Session">
+        <p className="widget-time tnum">{time}</p>
+        <p className="widget-state">
+          <span className="widget-state-label">{state}</span>
+          <span className="widget-rounds" aria-hidden="true">
+            {Array.from({ length: rounds }, (_, index) => (
+              <i
+                key={`round-${index}`}
+                className="widget-round"
+                data-on={index < focus.round ? "true" : undefined}
+              />
+            ))}
+          </span>
+          <span className="sr-only">
+            Round {focus.round} of {rounds}
+          </span>
+        </p>
 
-      <section className="widget-card widget-system" aria-label="System">
-        <WidgetHead title="System" note={hot ? "High" : "All good"} />
-        <div className="widget-meters">
-          <Meter
-            label="CPU"
-            ratio={system ? system.cpuPercent / 100 : 0}
-            value={system ? `${Math.round(system.cpuPercent)}%` : "—"}
-            title={
-              system
-                ? `${system.cpuPercent.toFixed(0)}% processor in use`
-                : "Reading the machine…"
-            }
-          />
-          <Meter
-            label="RAM"
-            ratio={ramRatio}
-            value={system ? pct(ramRatio) : "—"}
-            caption={
-              system
-                ? `${(system.ramUsedBytes / GB).toFixed(1)} / ${(system.ramTotalBytes / GB).toFixed(0)} GB`
-                : "—"
-            }
-            danger={ramRatio > 0.9}
-            title={
-              system
-                ? `${(system.ramUsedBytes / GB).toFixed(1)} GB of ${(system.ramTotalBytes / GB).toFixed(0)} GB memory in use`
-                : "Reading the machine…"
-            }
-          />
-          <Meter
-            label="Disk"
-            ratio={diskRatio}
-            value={system ? pct(diskRatio) : "—"}
-            caption={
-              system
-                ? `${(system.diskUsedBytes / GB).toFixed(0)} / ${(system.diskTotalBytes / GB).toFixed(0)} GB`
-                : "—"
-            }
-            danger={diskRatio > 0.9}
-            title={
-              system
-                ? `${(system.diskUsedBytes / GB).toFixed(0)} GB of ${(system.diskTotalBytes / GB).toFixed(0)} GB used on the system drive`
-                : "Reading the machine…"
-            }
-          />
+        <div className="widget-digest">
+          <div className="widget-digest-row">
+            <span className="widget-digest-label">Water</span>
+            <span className="widget-digest-value tnum">{waterValue}</span>
+          </div>
+          <div className="widget-digest-row">
+            <span className="widget-digest-label">Next</span>
+            <span className="widget-digest-value">
+              {nextTask ? nextTask.title : "Nothing open"}
+            </span>
+          </div>
         </div>
       </section>
-    </div>
-  );
-}
 
-function WidgetHead({ title, note }: { title: string; note?: string }) {
-  return (
-    <p className="widget-head">
-      <span className="widget-title">{title}</span>
-      {note ? <span className="widget-note">{note}</span> : null}
-    </p>
-  );
-}
-
-function Meter({
-  label,
-  ratio,
-  value,
-  caption,
-  title,
-  danger,
-}: {
-  label: string;
-  ratio: number;
-  value: string;
-  caption?: string;
-  title: string;
-  danger?: boolean;
-}) {
-  return (
-    <div className="widget-meter" data-critical={danger || undefined} title={title}>
-      <span className="widget-meter-head">
-        <span className="widget-meter-label">{label}</span>
-        <span className="widget-meter-caption">{caption ?? ""}</span>
-        <span className="widget-meter-value">{value}</span>
-      </span>
-      <span className="widget-meter-rail" aria-hidden="true">
-        <i
-          className="widget-meter-fill"
-          style={
-            { "--p": Math.min(1, Math.max(0, ratio)).toFixed(4) } as CSSProperties
-          }
-        />
-      </span>
+      <section
+        className="widget-zone"
+        data-zone="day"
+        aria-label={`Calendar, ${monthFmt.format(clock)}`}
+      >
+        <p className="widget-head">
+          <span className="widget-month-name">{monthFmt.format(clock)}</span>
+          <span className="widget-date">{dateFmt.format(clock)}</span>
+        </p>
+        <MonthGrid date={clock} />
+      </section>
     </div>
   );
 }

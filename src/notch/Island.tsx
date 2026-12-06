@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentType,
@@ -18,8 +19,13 @@ import { AgentPill } from "../agent-requests/AgentPill";
 import { useRequestQueue } from "../agent-requests/useRequestQueue";
 import type { MediaState, PageId } from "../ipc/types";
 import {
+  CaptionsIcon,
   FocusIcon,
   MusicIcon,
+  NextIcon,
+  PauseIcon,
+  PlayIcon,
+  PreviousIcon,
   SettingsIcon,
   ShelfIcon,
   SystemIcon,
@@ -42,6 +48,12 @@ import { WaterPage } from "./pages/WaterPage";
 import { WidgetsPage } from "./pages/WidgetsPage";
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
+
+/* The title clip: a title that fits stays perfectly still. Only one that
+   overflows scrolls, once, slowly, and pauses under the pointer so a
+   glance can finish reading it. */
+const MARQUEE_GAP = 24;
+const MARQUEE_SPEED = 14;
 
 const dateFmt = new Intl.DateTimeFormat("en-GB", {
   weekday: "short",
@@ -581,6 +593,72 @@ function isLive(media: MediaState | null): boolean {
   return media != null && media.durationMs <= 0;
 }
 
+/**
+ * Long titles truncate mid-word inside a 420px notch. Overflow is measured,
+ * never assumed, so a title that fits stays still and only a title that does
+ * not fit scrolls — one direction, linear, paused on hover. Reduced motion
+ * keeps the static ellipsis (the media query in notch.css drops it).
+ */
+function MarqueeTitle({ text }: { text: string }) {
+  const clipRef = useRef<HTMLSpanElement>(null);
+  const copyRef = useRef<HTMLSpanElement>(null);
+  const [overflow, setOverflow] = useState(false);
+  const [shift, setShift] = useState(0);
+
+  useLayoutEffect(() => {
+    const clip = clipRef.current;
+    const copy = copyRef.current;
+    if (!clip || !copy) return;
+
+    // The text's own width, via a Range: immune to which box mode the track
+    // is currently laid out in.
+    const measure = () => {
+      const range = document.createRange();
+      range.selectNodeContents(copy);
+      const width = range.getBoundingClientRect().width;
+      if (width - clip.clientWidth > 1) {
+        setOverflow(true);
+        setShift(width + MARQUEE_GAP);
+      } else {
+        setOverflow(false);
+      }
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(clip);
+    observer.observe(copy);
+    return () => observer.disconnect();
+  }, [text]);
+
+  const style = overflow
+    ? ({
+        "--marquee-shift": `${shift}px`,
+        "--marquee-duration": `${(shift / MARQUEE_SPEED).toFixed(2)}s`,
+      } as CSSProperties)
+    : undefined;
+
+  return (
+    <span
+      ref={clipRef}
+      className="island-track-title"
+      data-marquee={overflow ? "true" : undefined}
+      style={style}
+    >
+      <span className="island-title-track">
+        <span ref={copyRef} className="island-title-copy">
+          {text}
+        </span>
+        {overflow && (
+          <span className="island-title-copy" aria-hidden="true">
+            {text}
+          </span>
+        )}
+      </span>
+    </span>
+  );
+}
+
 function MediaPage({
   media,
   live,
@@ -610,8 +688,6 @@ function MediaPage({
     seek(ratioAt(clientX) * duration);
   };
 
-  const hue = trackHue(media?.title ?? "");
-
   return (
     <div className="island-media-wrap">
       <div className="island-media-body">
@@ -620,114 +696,98 @@ function MediaPage({
             <LyricsPage />
           </div>
         ) : (
-          <>
-            <div className="island-media-row">
-              <div
-                className="island-artwork"
-                data-has-art={media ? "true" : undefined}
-                aria-hidden="true"
-              >
-                <span
-                  className="island-art-gradient"
-                  style={
-                    media
-                      ? ({
-                          background: `linear-gradient(135deg, hsl(${hue} 32% 22%), hsl(${(hue + 40) % 360} 38% 42%))`,
-                        } as CSSProperties)
-                      : undefined
-                  }
-                />
-                {media?.artworkUrl && <img src={media.artworkUrl} alt="" />}
-                {!media && (
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M9 18V5l12-2v13" />
-                    <circle cx="6" cy="18" r="3" />
-                    <circle cx="18" cy="16" r="3" />
-                  </svg>
-                )}
-              </div>
-              <div className="island-media-text">
-                <span className="island-track-title" data-idle={media ? undefined : "true"}>
-                  {media ? media.title : "Not Playing"}
+          <div className="island-media-row">
+            <div className="island-artwork" aria-hidden="true">
+              {media && (
+                <span className="island-art-face">
+                  <i />
+                  <i />
+                  <i />
                 </span>
-                <span className="island-track-artist">{media?.artist ?? ""}</span>
+              )}
+              {media?.artworkUrl && <img src={media.artworkUrl} alt="" />}
+              {!media && <MusicIcon />}
+            </div>
+            <div className="island-media-text">
+              {media ? (
+                <MarqueeTitle text={media.title} />
+              ) : (
+                <span className="island-track-title" data-idle="true">
+                  Not Playing
+                </span>
+              )}
+              <span className="island-track-artist">{media?.artist ?? ""}</span>
+            </div>
+          </div>
+        )}
+
+        {/* The progress row stays under the player and the lyrics alike: reading
+            a lyric is no reason to lose the time or the scrubber. */}
+        {live ? (
+          <div className="island-live" role="status" aria-label="Live stream">
+            <span className="island-live-pill">
+              <span className="island-live-dot" aria-hidden="true" />
+              Live
+            </span>
+          </div>
+        ) : (
+          <div className="island-progress">
+            <span className="island-progress-time">{formatDuration(position)}</span>
+            <div
+              ref={trackRef}
+              className="island-progress-track"
+              role="slider"
+              tabIndex={0}
+              aria-label="Seek"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(ratio * 100)}
+              aria-valuetext={`${formatDuration(position)} of ${formatDuration(duration)}`}
+              aria-disabled={media ? undefined : "true"}
+              onPointerDown={(event) => {
+                if (!media) return;
+                event.preventDefault();
+                seeking.current = true;
+                try {
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                } catch {
+                  // Track inside the strip; the seek still paints 1:1.
+                }
+                applySeek(event.clientX);
+              }}
+              onPointerMove={(event) => {
+                if (!seeking.current || !media) return;
+                applySeek(event.clientX);
+              }}
+              onPointerUp={(event) => {
+                if (!seeking.current) return;
+                seeking.current = false;
+                if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                  event.currentTarget.releasePointerCapture(event.pointerId);
+                }
+                applySeek(event.clientX);
+              }}
+              onKeyDown={(event) => {
+                if (!media) return;
+                if (event.key === "ArrowRight") seek(position + 5000);
+                else if (event.key === "ArrowLeft") seek(position - 5000);
+                else if (event.key === "Home") seek(0);
+                else if (event.key === "End") seek(duration - 1);
+                else return;
+                event.preventDefault();
+              }}
+            >
+              <div className="island-progress-rail">
+                <div
+                  className="island-progress-fill"
+                  style={{ "--p": ratio.toFixed(4) } as CSSProperties}
+                />
               </div>
             </div>
-
-            {live ? (
-              <div className="island-live" role="status" aria-label="Live stream">
-                <span className="island-live-pill">
-                  <span className="island-live-dot" aria-hidden="true" />
-                  Live
-                </span>
-              </div>
-            ) : (
-              <div className="island-progress">
-                <span className="island-progress-time">{formatDuration(position)}</span>
-                <div
-                  ref={trackRef}
-                  className="island-progress-track"
-                  role="slider"
-                  tabIndex={0}
-                  aria-label="Seek"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={Math.round(ratio * 100)}
-                  aria-valuetext={`${formatDuration(position)} of ${formatDuration(duration)}`}
-                  aria-disabled={media ? undefined : "true"}
-                  onPointerDown={(event) => {
-                    if (!media) return;
-                    event.preventDefault();
-                    seeking.current = true;
-                    try {
-                      event.currentTarget.setPointerCapture(event.pointerId);
-                    } catch {
-                      // Track inside the strip; the seek still paints 1:1.
-                    }
-                    applySeek(event.clientX);
-                  }}
-                  onPointerMove={(event) => {
-                    if (!seeking.current || !media) return;
-                    applySeek(event.clientX);
-                  }}
-                  onPointerUp={(event) => {
-                    if (!seeking.current) return;
-                    seeking.current = false;
-                    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                      event.currentTarget.releasePointerCapture(event.pointerId);
-                    }
-                    applySeek(event.clientX);
-                  }}
-                  onKeyDown={(event) => {
-                    if (!media) return;
-                    if (event.key === "ArrowRight") seek(position + 5000);
-                    else if (event.key === "ArrowLeft") seek(position - 5000);
-                    else if (event.key === "Home") seek(0);
-                    else if (event.key === "End") seek(duration - 1);
-                    else return;
-                    event.preventDefault();
-                  }}
-                >
-                  <div className="island-progress-rail">
-                    <div
-                      className="island-progress-fill"
-                      style={{ "--p": ratio.toFixed(4) } as CSSProperties}
-                    />
-                  </div>
-                </div>
-                <span className="island-progress-time" data-remaining="true">
-                  -{formatDuration(Math.max(0, duration - position))}
-                </span>
-              </div>
-            )}
-          </>
+            <span className="island-progress-time" data-remaining="true">
+              -{formatDuration(Math.max(0, duration - position))}
+            </span>
+          </div>
         )}
       </div>
 
@@ -738,42 +798,25 @@ function MediaPage({
           aria-pressed={view === "lyrics"}
           onClick={() => setView(view === "lyrics" ? "player" : "lyrics")}
         >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
-          </svg>
+          <CaptionsIcon />
         </button>
 
         <div className="island-controls-main">
           <button className="island-transport" aria-label="Previous track" onClick={previousTrack}>
-            <svg viewBox="0 0 24 24" fill="currentColor">
-              <path d="M19 5v14l-9.5-7L19 5zM6 5h2.4v14H6z" />
-            </svg>
+            <PreviousIcon />
           </button>
           <button
             className="island-transport"
+            data-primary="true"
             aria-label={media?.playing ? "Pause" : "Play"}
             data-playing={media?.playing ? "true" : undefined}
             onClick={togglePlay}
           >
-            <svg className="island-glyph island-glyph-play" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M7 4.8v14.4c0 .8.9 1.3 1.6.9l11-7.2a1 1 0 0 0 0-1.7l-11-7.3c-.7-.4-1.6.1-1.6.9z" />
-            </svg>
-            <svg className="island-glyph island-glyph-pause" viewBox="0 0 24 24" fill="currentColor">
-              <rect x="6" y="4.5" width="3.6" height="15" rx="1.1" />
-              <rect x="14.4" y="4.5" width="3.6" height="15" rx="1.1" />
-            </svg>
+            <PlayIcon className="island-glyph island-glyph-play" />
+            <PauseIcon className="island-glyph island-glyph-pause" />
           </button>
           <button className="island-transport" aria-label="Next track" onClick={nextTrack}>
-            <svg viewBox="0 0 24 24" fill="currentColor">
-              <path d="M5 5l9.5 7L5 19V5zM15.6 5H18v14h-2.4z" />
-            </svg>
+            <NextIcon />
           </button>
         </div>
 
@@ -783,11 +826,4 @@ function MediaPage({
   );
 }
 
-/** Deterministic artwork stand-in while SMTC ships no poster. */
-function trackHue(title: string): number {
-  let hash = 0;
-  for (let i = 0; i < title.length; i++) {
-    hash = (hash * 31 + title.charCodeAt(i)) | 0;
-  }
-  return Math.abs(hash) % 360;
-}
+

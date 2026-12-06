@@ -3,6 +3,14 @@ import { useMemo } from "react";
 import { useModel } from "../../app/model";
 import { EmptyState } from "./EmptyState";
 
+/**
+ * Lyrics: the karaoke window for the player's 60px body — previous (dim),
+ * current (bright), next (dim). The box is the height it is given; when the
+ * active line needs a second row it takes it, and the dim next slot falls
+ * out of the box rather than the line being cut with an ellipsis. Only the
+ * current line is announced, so a screen reader reads the lyric and not the
+ * whole window.
+ */
 export function LyricsPage() {
   const { snapshot } = useModel();
   const { lyrics, media } = snapshot;
@@ -21,21 +29,16 @@ export function LyricsPage() {
     return index;
   }, [lyrics.lines, media?.positionMs]);
 
-  if (lyrics.status === "empty") {
-    return (
-      <div className="lyrics-container">
-        <div className="lyric-line lyric-line--dim">No synced lyrics</div>
-        <div className="lyric-line lyric-line--active">No synced lyrics</div>
-        <div className="lyric-line lyric-line--dim">No synced lyrics</div>
-      </div>
-    );
-  }
-
   if (lyrics.status !== "ready" || lines.length === 0) {
+    const none = lyrics.status === "empty";
     return (
       <EmptyState
-        title="No lyrics yet"
-        hint="Synced lyrics appear once this track has them."
+        title={none ? "No synced lyrics" : "No lyrics yet"}
+        hint={
+          none
+            ? "This track has no lyrics to follow."
+            : "Synced lyrics appear once this track has them."
+        }
       />
     );
   }
@@ -46,14 +49,17 @@ export function LyricsPage() {
   const index = Math.max(0, Math.min(activeIndex, last));
 
   return (
-    <div className="lyrics-container">
-      <div className="lyric-line lyric-line--dim">
+    <div className="lyrics-container" role="group" aria-label="Lyrics">
+      <div className="lyric-line lyric-line--dim" aria-hidden="true">
         {index > 0 ? lines[index - 1].text : "\u00A0"}
       </div>
       <div className="lyric-line lyric-line--active">{lines[index].text}</div>
-      <div className="lyric-line lyric-line--dim">
+      <div className="lyric-line lyric-line--dim" aria-hidden="true">
         {index < last ? lines[index + 1].text : "\u00A0"}
       </div>
+      <span className="sr-only" aria-live="polite">
+        {lines[index].text}
+      </span>
     </div>
   );
 }

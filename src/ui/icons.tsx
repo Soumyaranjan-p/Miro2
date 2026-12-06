@@ -1,5 +1,6 @@
 import {
   AlignLeft,
+  Captions,
   BatteryCharging,
   Check,
   Cpu,
@@ -46,6 +47,7 @@ function miroIcon(Icon: LucideIcon) {
 export const MusicIcon = miroIcon(Music2);
 export const WidgetsIcon = miroIcon(LayoutGrid);
 export const LyricsIcon = miroIcon(AlignLeft);
+export const CaptionsIcon = miroIcon(Captions);
 export const UsageIcon = miroIcon(Gauge);
 export const FocusIcon = miroIcon(Timer);
 export const WaterIcon = miroIcon(Droplet);
