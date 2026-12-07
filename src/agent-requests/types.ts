@@ -10,6 +10,8 @@ type AgentRequestBase = {
   id: string;
   /** Shown exactly as the agent sends it — no logos, no abbreviations. */
   agent: string;
+  /** Short initials for the agent, shown in the card header. */
+  initials?: string;
   /** Repository or workspace path, shown under the agent's name. */
   project: string;
   ask: string;

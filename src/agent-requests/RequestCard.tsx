@@ -11,6 +11,7 @@ import { ChoiceBody, ChoiceFooter } from "./bodies/ChoiceBody";
 import { PermissionBody, PermissionFooter } from "./bodies/PermissionBody";
 import { TextBody, TextFooter } from "./bodies/TextBody";
 import type { AgentRequest, AgentResult } from "./types";
+import { chime } from "../app/chime";
 
 type RequestCardProps = {
   request: AgentRequest;
@@ -44,6 +45,7 @@ export function RequestCard({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [always, setAlways] = useState(false);
   const [value, setValue] = useState("");
+  const [buttonsDisabled, setButtonsDisabled] = useState(true);
   /* Height of the card as it stands, so the swap to the next request can
      animate from here to there rather than jump. */
   const prevHeight = useRef<number | null>(null);
@@ -53,6 +55,14 @@ export function RequestCard({
     setAlways(false);
     setValue("");
     if (textareaRef.current) textareaRef.current.style.height = "";
+    setButtonsDisabled(true);
+    const t = window.setTimeout(() => setButtonsDisabled(false), 500);
+    try {
+      chime(false);
+    } catch {
+      /* ignore */
+    }
+    return () => window.clearTimeout(t);
   }, [request.id]);
 
   /* Focus follows the open, exactly as it always did — but a guarded open
@@ -135,7 +145,7 @@ export function RequestCard({
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLInputElement ||
         target instanceof HTMLSelectElement;
-      const onButton = target?.closest("button, a, [role='button']") != null;
+
 
       if (event.key === "Escape") {
         event.preventDefault();
@@ -162,12 +172,7 @@ export function RequestCard({
         return;
       }
 
-      // Enter on a focused button is the button's key, not ours.
-      if (event.key !== "Enter" || inField || onButton) return;
-      // High risk needs the deliberate two-key chord.
-      if (request.risk === "high" && !event.shiftKey) return;
-      event.preventDefault();
-      allow(always);
+      // Enter never approves — only mouse clicks do.
     };
 
     window.addEventListener("keydown", onKeyDown);
@@ -187,8 +192,13 @@ export function RequestCard({
             the name truncates rather than pushing the controls off. */}
         <div className="flex flex-none items-center gap-2.5">
           <div className="min-w-0 flex-1">
-            <div className="truncate text-[13.5px] font-semibold leading-tight text-fg">
-              {request.agent}
+            <div className="flex items-center gap-2">
+              <span className="grid size-6 shrink-0 place-items-center rounded-md bg-fg/10 font-mono text-[10px] font-bold text-fg">
+                {request.initials}
+              </span>
+              <div className="truncate text-[15px] font-bold leading-tight text-fg">
+                {request.agent}
+              </div>
             </div>
             <div className="truncate font-mono text-[11.5px] leading-tight text-fg-dim">
               {request.project}
@@ -245,6 +255,7 @@ export function RequestCard({
             always={always}
             onAllow={allow}
             onDeny={() => onAnswer({ type: "deny" })}
+            disabled={buttonsDisabled}
           />
         )}
         {request.kind === "choice" && <ChoiceFooter onLater={onLater} />}

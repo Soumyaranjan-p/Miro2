@@ -265,7 +265,7 @@ fn add_hook_entry(
 }
 
 /// Drop every hook group that runs our command; other groups stay untouched.
-fn drop_hook_entries(file: &Path, path: &[&str], agent: &str) {
+fn drop_hook_entries(file: &Path, path: &[&str], agent: &str, events: &[&str]) {
     let needle = format!("--hook {agent}");
     let Ok(text) = fs::read_to_string(file) else {
         return;
@@ -285,7 +285,7 @@ fn drop_hook_entries(file: &Path, path: &[&str], agent: &str) {
     let Some(object) = cur.as_object_mut() else {
         return;
     };
-    for key in ["PreToolUse", "PermissionRequest"] {
+    for &key in events {
         let Some(groups) = object.get_mut(key).and_then(Value::as_array_mut) else {
             continue;
         };
@@ -325,10 +325,20 @@ fn drop_hook_entries(file: &Path, path: &[&str], agent: &str) {
     let _ = write_json(file, &root);
 }
 
+fn backup_file(path: &Path) {
+    let backup = path.with_extension("json.miro-backup");
+    if !backup.exists() && path.exists() {
+        let _ = fs::copy(path, &backup);
+    }
+}
+
 fn wire_claude() -> Result<(), String> {
     let file = claude_settings().ok_or_else(|| String::from("no home directory"))?;
+    backup_file(&file);
     let command = hook_command("claude").ok_or_else(|| String::from("no executable path"))?;
-    add_hook_entry(&file, &["hooks"], "PreToolUse", CLAUDE_MATCHER, &command)
+    // Migrate: drop any old Miro PreToolUse entry first.
+    drop_hook_entries(&file, &["hooks"], "claude", &["PreToolUse"]);
+    add_hook_entry(&file, &["hooks"], "PermissionRequest", CLAUDE_MATCHER, &command)
 }
 
 fn wire_codex() -> Result<(), String> {
@@ -360,10 +370,10 @@ fn wire_opencode() -> Result<(), String> {
 
 fn uninstall() {
     if let Some(file) = claude_settings() {
-        drop_hook_entries(&file, &["hooks"], "claude");
+        drop_hook_entries(&file, &["hooks"], "claude", &["PreToolUse", "PermissionRequest"]);
     }
     if let Some(file) = codex_hooks() {
-        drop_hook_entries(&file, &[], "codex");
+        drop_hook_entries(&file, &[], "codex", &["PreToolUse", "PermissionRequest"]);
     }
     if let Some(plugin) = opencode_plugin() {
         let _ = fs::remove_file(plugin);
@@ -403,9 +413,21 @@ pub fn status(app: &AppHandle) -> AgentsState {
     }
 }
 
+fn migrate() {
+    if let Some(file) = claude_settings() {
+        backup_file(&file);
+        drop_hook_entries(&file, &["hooks"], "claude", &["PreToolUse"]);
+    }
+    if let Some(file) = codex_hooks() {
+        backup_file(&file);
+        drop_hook_entries(&file, &[], "codex", &["PreToolUse"]);
+    }
+}
+
 pub fn set_enabled(app: &AppHandle, enabled: bool) -> AgentsState {
     write_prefs(app, &AgentPrefs { enabled });
     if enabled {
+        migrate();
         ensure();
     } else {
         uninstall();
@@ -417,6 +439,7 @@ pub fn set_enabled(app: &AppHandle, enabled: bool) -> AgentsState {
 /// moved, the hook command in the config is stale, so this rewrites it.
 pub fn autowire(app: &AppHandle) {
     if read_prefs(app).enabled {
+        migrate();
         ensure();
     }
 }

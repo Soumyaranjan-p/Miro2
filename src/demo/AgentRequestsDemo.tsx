@@ -71,11 +71,7 @@ const QUEUE: AgentRequest[] = [
   },
 ];
 
-/** The local bridge. Override with VITE_BRIDGE_URL if the port is taken. */
-const BRIDGE = import.meta.env.VITE_BRIDGE_URL ?? "http://127.0.0.1:7717";
 
-/** `?live=1` drops the fixtures and listens to real agents instead. */
-const LIVE = new URLSearchParams(window.location.search).get("live") === "1";
 
 /**
  * `?state=…&w=&h=` renders exactly one state at an exact size, so a headless
@@ -143,26 +139,12 @@ function sendToAgent(request: AgentRequest, result: AgentResult) {
   console.info("[agent-requests] answer", request.id, request.agent, result);
 }
 
-/** The real channel: the bridge is holding the agent's HTTP call open for this. */
-async function replyToBridge(request: AgentRequest, result: AgentResult) {
-  try {
-    await fetch(`${BRIDGE}/reply`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: request.id, ...result }),
-    });
-  } catch (error) {
-    console.warn("[agent-requests] bridge unreachable", error);
-  }
-}
-
 export function AgentRequestsDemo() {
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimer = useRef(0);
 
   const handleAnswer = useCallback((request: AgentRequest, result: AgentResult) => {
-    if (LIVE) void replyToBridge(request, result);
-    else sendToAgent(request, result);
+    sendToAgent(request, result);
     const next = toastFor(request, result);
     if (!next) return;
     window.clearTimeout(toastTimer.current);
@@ -202,21 +184,8 @@ function Player({ toast }: { toast: ToastState | null }) {
       );
       return () => window.clearTimeout(timer);
     }
-    if (!LIVE) {
-      for (const request of QUEUE) push(request);
-      return;
-    }
-    document.title = "Agent requests — live";
-    const source = new EventSource(`${BRIDGE}/events`);
-    source.addEventListener("snapshot", (event) => {
-      for (const request of JSON.parse((event as MessageEvent<string>).data) as AgentRequest[]) {
-        push(request);
-      }
-    });
-    source.addEventListener("request", (event) => {
-      push(JSON.parse((event as MessageEvent<string>).data) as AgentRequest);
-    });
-    return () => source.close();
+    for (const request of QUEUE) push(request);
+    return;
   }, [answer, push, setOpen]);
 
   return (

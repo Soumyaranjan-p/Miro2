@@ -28,6 +28,7 @@ pub fn notch_state(runtime: State<'_, NotchRuntime>) -> NotchState {
 /// expanded and the hover flow resumes from there.
 #[tauri::command]
 pub fn notch_expand(runtime: State<'_, NotchRuntime>) {
+    eprintln!("[notch] notch_expand called");
     runtime.request(NotchPhase::Expanded);
 }
 
@@ -62,6 +63,7 @@ pub fn notch_typing(
     window: tauri::WebviewWindow,
     active: bool,
 ) {
+    eprintln!("[notch] notch_typing active={}", active);
     runtime.set_typing(&window, active);
 }
 

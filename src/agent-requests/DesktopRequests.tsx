@@ -9,13 +9,18 @@ import {
 } from "react";
 
 import { useModel } from "../app/model";
-import { notchExpand, notchTyping } from "../ipc/client";
+import {
+  agentAnswer,
+  frontendLog,
+  onAgentRequest,
+  onAgentResolved,
+  notchExpand,
+  notchTyping,
+} from "../ipc/client";
 import { RequestCard } from "./RequestCard";
 import { Toast, type ToastTone } from "./Toast";
 import type { AgentRequest, AgentResult } from "./types";
 import { RequestQueueProvider, useRequestQueue } from "./useRequestQueue";
-
-const BRIDGE = import.meta.env.VITE_BRIDGE_URL ?? "http://127.0.0.1:7717";
 
 type ToastState = { id: number; text: string; tone: ToastTone };
 
@@ -45,33 +50,22 @@ function toastFor(
   }
 }
 
-/** The real channel: the bridge is holding the agent's HTTP call open for this. */
-async function replyToBridge(request: AgentRequest, result: AgentResult) {
+/** The real channel: the pipe holds the agent's call open for this. */
+async function replyToPipe(request: AgentRequest, result: AgentResult) {
   try {
-    await fetch(`${BRIDGE}/reply`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: request.id, ...result }),
-    });
+    await agentAnswer(request.id, result);
   } catch (error) {
-    console.warn("[agent-requests] bridge unreachable", error);
+    console.warn("[agent-requests] pipe unreachable", error);
   }
 }
 
-/**
- * Everything the desktop app adds around the queue: the bridge feed that
- * fills it, the notch behaviour an open card needs, and the surface the
- * card and its toast render into. The queue itself — FIFO order, the
- * 600ms guard, no decision ever taken on a timer — is the same one the
- * demo runs.
- */
 export function DesktopRequests({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimer = useRef(0);
 
   const handleAnswer = useCallback(
     (request: AgentRequest, result: AgentResult) => {
-      void replyToBridge(request, result);
+      void replyToPipe(request, result);
       const next = toastFor(request, result);
       if (!next) return;
       window.clearTimeout(toastTimer.current);
@@ -86,7 +80,7 @@ export function DesktopRequests({ children }: { children: ReactNode }) {
   return (
     <RequestQueueProvider onAnswer={handleAnswer}>
       <ToastContext.Provider value={toast}>
-        <BridgeFeed />
+        <PipeFeed />
         <NotchHold />
         {children}
       </ToastContext.Provider>
@@ -94,40 +88,33 @@ export function DesktopRequests({ children }: { children: ReactNode }) {
   );
 }
 
-/** The bridge's stream: a snapshot of what is already waiting on connect,
-    then every request as it is raised and every resolution as it lands. */
-function BridgeFeed() {
+/** The pipe's feed: incoming requests and resolutions. */
+function PipeFeed() {
   const { push, drop } = useRequestQueue();
 
   useEffect(() => {
-    const source = new EventSource(`${BRIDGE}/events`);
-    source.addEventListener("snapshot", (event) => {
-      for (const request of JSON.parse(
-        (event as MessageEvent<string>).data,
-      ) as AgentRequest[]) {
-        push(request);
-      }
+    let unlistenReq: (() => void) | undefined;
+    let unlistenRes: (() => void) | undefined;
+    void frontendLog("PipeFeed mounted").catch(() => {});
+    void onAgentRequest((request) => {
+      void frontendLog("received agent:request " + request.id).catch(() => {});
+      void notchExpand();
+      push(request);
+    }).then((fn) => {
+      unlistenReq = fn;
     });
-    source.addEventListener("request", (event) => {
-      push(JSON.parse((event as MessageEvent<string>).data) as AgentRequest);
+    void onAgentResolved((id) => drop(id)).then((fn) => {
+      unlistenRes = fn;
     });
-    source.addEventListener("resolved", (event) => {
-      drop(JSON.parse((event as MessageEvent<string>).data).id);
-    });
-    return () => source.close();
+    return () => {
+      unlistenReq?.();
+      unlistenRes?.();
+    };
   }, [push, drop]);
 
   return null;
 }
 
-/**
- * An open card needs the island behind it: it raises the notch through the
- * Rust machine (so window and phase move together) and holds it expanded
- * with keyboard focus while either the card or its toast is up — the same
- * hold the shelf's rename field uses. Releasing it hands the island back to
- * the hover flow. The browser preview drives the phase itself, so it never
- * talks to the IPC.
- */
 function NotchHold() {
   const { open } = useRequestQueue();
   const toast = useContext(ToastContext);
@@ -150,12 +137,6 @@ function NotchHold() {
   return null;
 }
 
-/**
- * The card and its toast, rendered inside the notch shell so they sit on
- * the island itself. The veil is what the demo does with a filter on the
- * player behind: blur(3px) and brightness(.45) under the card, fading with
- * it, while the island behind stays clickable.
- */
 export function RequestSurface() {
   const { requests, open, guard, answer, setOpen } = useRequestQueue();
   const toast = useContext(ToastContext);

@@ -56,7 +56,9 @@ pub fn run() {
             ipc::commands::usage_settings_get,
             ipc::commands::usage_settings_set,
             agents::agents_status,
-            agents::agents_set
+            agents::agents_set,
+            agents::agent_answer,
+            agents::frontend_log
         ])
         .setup(|app| {
             // Persisted state first: the focus thread presets its timer from

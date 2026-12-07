@@ -101,11 +101,13 @@ export function PermissionFooter({
   always,
   onAllow,
   onDeny,
+  disabled = false,
 }: {
   request: PermissionRequest;
   always: boolean;
   onAllow: (always: boolean) => void;
   onDeny: () => void;
+  disabled?: boolean;
 }) {
   const high = request.risk === "high";
 
@@ -114,16 +116,18 @@ export function PermissionFooter({
       <button
         type="button"
         onClick={onDeny}
-        className={clsx(BUTTON, high ? PRIMARY : SECONDARY)}
+        disabled={disabled}
+        className={clsx(BUTTON, high ? PRIMARY : SECONDARY, disabled && "opacity-50")}
       >
         Deny <Kbd primary={high}>Esc</Kbd>
       </button>
       <button
         type="button"
         onClick={() => onAllow(always)}
-        className={clsx(BUTTON, high ? SECONDARY : PRIMARY)}
+        disabled={disabled}
+        className={clsx(BUTTON, high ? SECONDARY : PRIMARY, disabled && "opacity-50")}
       >
-        Allow once <Kbd primary={!high}>{high ? "⇧↵" : "↵"}</Kbd>
+        Allow once
       </button>
     </div>
   );

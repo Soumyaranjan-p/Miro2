@@ -118,6 +118,7 @@ impl NotchRuntime {
     }
 
     pub fn request(&self, phase: NotchPhase) {
+        eprintln!("[notch] runtime.request({:?})", phase);
         if let Ok(mut slot) = self.request.lock() {
             *slot = Some(phase);
         }
@@ -132,7 +133,7 @@ impl NotchRuntime {
 /// fullscreen app must not look like a hotkey toggle (which would make the
 /// notch pop back a tick later), and a capture overlay must not trigger
 /// either path at all.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Visibility {
     Shown,
     HiddenByFullscreen,
@@ -192,6 +193,7 @@ fn run(app: AppHandle) {
     if window.show().is_err() {
         return;
     }
+    let _ = window.set_always_on_top(true);
     publish(&window, &runtime, NotchPhase::Sliver);
 
     loop {
@@ -268,8 +270,8 @@ fn run(app: AppHandle) {
                             tracker.force(NotchPhase::Expanded, now_ms);
                             let _ = place(&window, NotchPhase::Expanded);
                             let _ = window.show();
+                            let _ = window.set_always_on_top(true);
                             let _ = window.set_focusable(true);
-                            let _ = window.set_focus();
                             publish(&window, &runtime, NotchPhase::Expanded);
                         } else {
                             tracker.reset();
@@ -300,6 +302,7 @@ fn run(app: AppHandle) {
         // screenshot, not interacting with the notch.
         if !capture_hold {
             if let Some(phase) = runtime.take_request() {
+                eprintln!("[notch] took request: {:?} visibility={:?} tracker_phase={:?}", phase, visibility, tracker.phase());
                 // An agent request shows the notch over anything — fullscreen
                 // apps and the off-switch alike. The hold (the card being
                 // open) keeps it up; when the card closes, the blocks above
@@ -316,12 +319,16 @@ fn run(app: AppHandle) {
                         break;
                     }
                     let _ = window.show();
+                    let _ = window.set_always_on_top(true);
                     publish(&window, &runtime, phase);
                 } else if visibility == Visibility::Shown && phase != tracker.phase() {
+                    eprintln!("[notch] entering else-if branch");
                     tracker.force(phase, now_ms);
                     if apply_phase(&window, tracker.phase(), now_ms, &mut pending_shrink).is_err() {
                         break;
                     }
+                    let _ = window.show();
+                    let _ = window.set_always_on_top(true);
                     publish(&window, &runtime, tracker.phase());
                 }
             }
