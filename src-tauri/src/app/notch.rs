@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -22,6 +23,9 @@ const COLLAPSED_WIDTH: f64 = 160.0;
 const COLLAPSED_HEIGHT: f64 = 38.0;
 const EXPANDED_WIDTH: f64 = 420.0;
 const EXPANDED_HEIGHT: f64 = 190.0;
+/// The tallest the ask card may make the notch: deep enough for a long
+/// command with its risk row, its checkbox and its buttons, and no taller.
+const MAX_CARD_HEIGHT: f64 = 640.0;
 const TICK_MS: u64 = 60;
 const SLOW_TICK_EVERY: u32 = 8;
 /// How often to look for a screenshot overlay. Faster than the fullscreen
@@ -35,6 +39,38 @@ const HOVER_PADDING: i32 = 8;
 /// How long the window keeps its old, larger rect after a phase shrinks.
 /// Matches the shell spring's settle time (`springPresets.island`).
 const SHRINK_SETTLE_MS: u64 = 320;
+
+/// Height the open ask card asked the window for, in logical px × 100. Zero
+/// means no card, and the expanded notch keeps its fixed height. Static
+/// because the IPC command and the notch thread both read it and neither
+/// owns the other; the thread folds it into the next layout it computes.
+static CARD_HEIGHT: AtomicU32 = AtomicU32::new(0);
+
+/// Make room for a card of `height` logical px; `None` hands the expanded
+/// rect back to `EXPANDED_HEIGHT`. Clamped here as well as in the UI so a
+/// bad measurement can never grow the window past the card's own cap.
+pub fn set_card_height(height: Option<f64>) {
+    let stored = height
+        .filter(|value| value.is_finite())
+        .map(|value| (value.clamp(EXPANDED_HEIGHT, MAX_CARD_HEIGHT) * 100.0).round() as u32)
+        .unwrap_or(0);
+    CARD_HEIGHT.store(stored, Ordering::Relaxed);
+}
+
+fn card_height() -> f64 {
+    match CARD_HEIGHT.load(Ordering::Relaxed) {
+        0 => 0.0,
+        stored => f64::from(stored) / 100.0,
+    }
+}
+
+/// Apply the card height to the window right away rather than on the next
+/// layout tick: half a second of a clipped footer is the bug, not the budget.
+pub fn reflow(window: &WebviewWindow, phase: NotchPhase) {
+    if phase == NotchPhase::Expanded {
+        let _ = place(window, phase);
+    }
+}
 
 /// Session preferences, set from the Settings page and the global hotkey.
 #[derive(Clone, Copy)]
@@ -367,7 +403,7 @@ fn publish(window: &WebviewWindow, runtime: &NotchRuntime, phase: NotchPhase) {
 fn dimensions(phase: NotchPhase) -> (f64, f64) {
     match phase {
         NotchPhase::Sliver => (SLIVER_WIDTH, SLIVER_HEIGHT),
-        NotchPhase::Expanded => (EXPANDED_WIDTH, EXPANDED_HEIGHT),
+        NotchPhase::Expanded => (EXPANDED_WIDTH, card_height().max(EXPANDED_HEIGHT)),
         NotchPhase::Collapsed => (COLLAPSED_WIDTH, COLLAPSED_HEIGHT),
         NotchPhase::Hidden => (SLIVER_WIDTH, SLIVER_HEIGHT),
     }
@@ -458,4 +494,37 @@ fn cursor_inside(window: &WebviewWindow) -> bool {
     let bottom = position.y + size.height as i32 + HOVER_PADDING;
 
     (left..right).contains(&cursor.x) && (top..bottom).contains(&cursor.y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The card's height is global state the notch thread and the IPC command
+    /// share, so every assertion lives in one test: one ordering, one reset.
+    #[test]
+    fn a_card_grows_the_expanded_rect_and_lets_it_back_down() {
+        set_card_height(None);
+        assert_eq!(
+            dimensions(NotchPhase::Expanded),
+            (EXPANDED_WIDTH, EXPANDED_HEIGHT)
+        );
+
+        set_card_height(Some(312.0));
+        assert_eq!(dimensions(NotchPhase::Expanded).1, 312.0);
+
+        // Never shorter than the notch itself, never taller than the cap.
+        set_card_height(Some(40.0));
+        assert_eq!(dimensions(NotchPhase::Expanded).1, EXPANDED_HEIGHT);
+        set_card_height(Some(4_000.0));
+        assert_eq!(dimensions(NotchPhase::Expanded).1, MAX_CARD_HEIGHT);
+
+        // Other phases keep their fixed rects whatever the card last asked for.
+        assert_eq!(dimensions(NotchPhase::Collapsed).1, COLLAPSED_HEIGHT);
+        assert_eq!(dimensions(NotchPhase::Sliver).1, SLIVER_HEIGHT);
+
+        // A closed card hands the expanded rect back.
+        set_card_height(None);
+        assert_eq!(dimensions(NotchPhase::Expanded).1, EXPANDED_HEIGHT);
+    }
 }

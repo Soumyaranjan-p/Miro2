@@ -31,6 +31,19 @@ pub fn notch_expand(runtime: State<'_, NotchRuntime>) {
     runtime.request(NotchPhase::Expanded);
 }
 
+/// The ask card measures itself and asks the notch to be that tall, so a
+/// long command wraps into a card the window actually holds instead of
+/// losing its buttons off the bottom edge. `None` when the card closes.
+#[tauri::command]
+pub fn notch_card_height(
+    runtime: State<'_, NotchRuntime>,
+    window: tauri::WebviewWindow,
+    height: Option<f64>,
+) {
+    crate::app::notch::set_card_height(height);
+    crate::app::notch::reflow(&window, runtime.phase());
+}
+
 /// Session preferences from the Settings page: fullscreen hiding and the
 /// collapsed→sliver auto-hide delay.
 #[tauri::command]

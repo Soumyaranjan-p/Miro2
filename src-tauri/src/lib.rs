@@ -29,6 +29,7 @@ pub fn run() {
             ipc::commands::notch_prefs_set,
             ipc::commands::notch_prefs_get,
             ipc::commands::notch_typing,
+            ipc::commands::notch_card_height,
             ipc::commands::app_snapshot,
             ipc::commands::media_control,
             ipc::commands::volume_get,

@@ -284,6 +284,22 @@ export async function notchTyping(active: boolean): Promise<void> {
   }
 }
 
+/**
+ * The ask card's own height: the notch grows to the card instead of clipping
+ * its footer. `null` when the card closes hands the notch back its fixed
+ * expanded height. `notch_card_height` on the Rust side.
+ */
+export async function notchCardHeight(height: number | null): Promise<void> {
+  if (!isTauri) return;
+  try {
+    await invoke("notch_card_height", { height });
+  } catch (error) {
+    if (import.meta.env.DEV) {
+      console.warn("[miro] notch_card_height failed", error);
+    }
+  }
+}
+
 /* ── master volume ── */
 
 export async function setVolume(percent: number): Promise<void> {

@@ -10,13 +10,14 @@ const PRIMARY = "bg-fg text-black hover:bg-white";
 
 /** The command in the middle of the sentence, set in mono. */
 function AlwaysLabel({ label, command }: { label: string; command: string }) {
-  const at = label.indexOf(command);
-  if (at < 0) return <>{label}</>;
+  const safeLabel = label ?? "";
+  const at = safeLabel.indexOf(command);
+  if (at < 0) return <>{safeLabel}</>;
   return (
     <>
-      {label.slice(0, at)}
+      {safeLabel.slice(0, at)}
       <span className="font-mono text-[12px] text-fg">{command}</span>
-      {label.slice(at + command.length)}
+      {safeLabel.slice(at + command.length)}
     </>
   );
 }

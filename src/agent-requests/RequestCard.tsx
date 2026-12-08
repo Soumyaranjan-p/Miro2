@@ -12,6 +12,40 @@ import { PermissionBody, PermissionFooter } from "./bodies/PermissionBody";
 import { TextBody, TextFooter } from "./bodies/TextBody";
 import type { AgentRequest, AgentResult } from "./types";
 import { chime } from "../app/chime";
+import { notchCardHeight } from "../ipc/client";
+
+/* How tall a card may grow before its own body scrolls. The notch window is
+   asked for this plus its margins, and Rust caps it again at 640. */
+const CARD_MAX_HEIGHT = 520;
+/** 4px above the card (`top-1`) and 6px below it for the queue tab. */
+const CARD_INSET = 10;
+
+/** Map agent names to their default initials when the field is missing. */
+const AGENT_INITIALS_MAP: Record<string, string> = {
+  devin: "DV",
+  claude: "CL",
+  codex: "CX",
+  opencode: "OC",
+  zcode: "ZC",
+  kimi: "KM",
+};
+
+/** Get initials for an agent, falling back to generating from the name. */
+function agentInitials(agent: string | undefined, initials: string | undefined): string {
+  if (initials) return initials;
+  if (!agent) return "AG";
+  const mapped = AGENT_INITIALS_MAP[agent.toLowerCase()];
+  if (mapped) return mapped;
+  // Generate from name: first two words' first letters
+  const letters: string = agent
+    .split(/\s+/)
+    .slice(0, 2)
+    .filter((w) => w.length > 0)
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase();
+  return letters ?? "AG";
+}
 
 type RequestCardProps = {
   request: AgentRequest;
@@ -92,6 +126,40 @@ export function RequestCard({
     if (request.kind === "text") textareaRef.current?.focus({ preventScroll: true });
     else cardRef.current?.focus({ preventScroll: true });
   }, [request.id, request.kind]);
+
+  /* The notch is only 190 px tall by default, and a permission for a long
+     command wraps well past that: the footer used to fall off the bottom
+     edge of the window. So the card measures itself and asks the notch to be
+     exactly that tall, while the shell is pinned to the same height so the
+     card never sits inside a clip. Trailing-edge only, so the queue's height
+     glide does not send a resize on every frame of it. */
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+    const shell = card?.closest<HTMLElement>(".notch-shell");
+    if (!card || !shell) return;
+    let sent = -1;
+    let timer = 0;
+    const report = () => {
+      const height = Math.ceil(card.getBoundingClientRect().height);
+      if (height <= 0) return;
+      shell.style.height = `${height + CARD_INSET}px`;
+      if (height === sent) return;
+      sent = height;
+      void notchCardHeight(height + CARD_INSET);
+    };
+    report();
+    const observer = new ResizeObserver(() => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(report, 60);
+    });
+    observer.observe(card);
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+      shell.style.removeProperty("height");
+      void notchCardHeight(null);
+    };
+  }, []);
 
   /* Queue switch: measure the new height and glide from the old one. No
      animation on the first open — that is what `agent-card-in` is for. */
@@ -180,13 +248,14 @@ export function RequestCard({
   }, [allow, always, guard, onAnswer, onLater, request, send]);
 
   return (
-    <div className="absolute inset-x-3 top-1 z-30 flex max-h-[calc(100%-8px)] flex-col">
+    <div className="absolute inset-x-3 top-1 z-30 flex flex-col">
       <div
         ref={cardRef}
         role="dialog"
         aria-label={`${request.agent} request`}
         tabIndex={-1}
         className="agent-card-in relative flex min-h-0 flex-col overflow-hidden rounded-2xl border border-line bg-card px-4 py-3.5 shadow-[0_18px_50px_rgba(0,0,0,.7)] outline-none"
+        style={{ maxHeight: CARD_MAX_HEIGHT }}
       >
         {/* Name and project at the left edge, chip and close at the right;
             the name truncates rather than pushing the controls off. */}
@@ -194,14 +263,14 @@ export function RequestCard({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <span className="grid size-6 shrink-0 place-items-center rounded-md bg-fg/10 font-mono text-[10px] font-bold text-fg">
-                {request.initials}
+                {agentInitials(request.agent, request.initials)}
               </span>
               <div className="truncate text-[15px] font-bold leading-tight text-fg">
-                {request.agent}
+                {request.agent ?? "Unknown agent"}
               </div>
             </div>
             <div className="truncate font-mono text-[11.5px] leading-tight text-fg-dim">
-              {request.project}
+              {request.project ?? "—"}
             </div>
           </div>
           {count > 1 && (
@@ -219,8 +288,11 @@ export function RequestCard({
           </button>
         </div>
 
-        <p className="mt-3 flex-none text-balance text-[15px] font-medium leading-[1.4] text-fg">
-          {request.ask}
+        {/* Six lines of question, then it scrolls: an agent that pastes a
+            whole command into the question must never push the buttons out of
+            the card. */}
+        <p className="mt-3 max-h-[132px] flex-none overflow-y-auto overscroll-contain text-balance text-[15px] font-medium leading-[1.4] text-fg">
+          {request.ask ?? "Can I run this command?"}
         </p>
 
         {/* The content half scrolls; header, question and footer stay put,

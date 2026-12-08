@@ -56,8 +56,7 @@ function Switch({
   );
 }
 
-/**
- * Settings, in the notch, and only what changes something. Miro is dark-only —
+/** Settings, in the notch, and only what changes something. Miro is dark-only —
  * there is no theme row, and no row here is a placeholder: the notch's session
  * prefs reach the Rust side through `notch_prefs_set`, and the AI usage chips
  * write through `setUsageSettings`. The Ctrl+Alt+N escape hatch is registered
@@ -196,13 +195,22 @@ export function SettingsPage() {
           </div>
         </section>
 
-        {/* Every agent Miro knows about, always, with what it can do. The list
-            spans both columns because a name and a state do not fit in one
-            half of a 420px notch without one of them truncating. */}
+        {/* Every agent Miro knows about is listed, installed or not, as six 14px
+            rows three across the full width: a state dot, the name, and what Miro
+            can do with it (`Connected`, `Installed`, `Not installed`, `Limited`,
+            `Unsupported`). The list spans both columns because a name and a state
+            do not both fit in half of a 420px notch; as 22px pills in that half
+            column the last three rows fell under the notch's bottom edge and looked
+            missing. The whole page is sized to the 126px page area, with a scroll
+            as a safety net for larger font metrics rather than as the normal case. */}
         {agents.length > 0 && (
           <ul className="settings-agents" aria-label="Agents and their state">
             {agents.map((agent) => (
-              <li key={agent.id} className="settings-agent" data-state={agent.state}>
+              <li
+                key={agent.id}
+                className="settings-agent"
+                data-state={agent.state}
+              >
                 <span className="settings-agent-name">{agent.name}</span>
                 <span className="settings-agent-state">
                   {AGENT_STATE_LABEL[agent.state] ?? agent.state}
@@ -215,7 +223,8 @@ export function SettingsPage() {
         <div className="settings-chips">
           <span className="settings-chips-label">Usage</span>
           {USAGE_PROVIDERS.map(({ id, name }) => {
-            const enabled = (usage.providers[id] ?? { enabled: true }).enabled;
+            const enabled = (usage.providers[id] ?? { enabled: true })
+              .enabled;
             return (
               <button
                 key={id}
@@ -230,7 +239,6 @@ export function SettingsPage() {
           })}
         </div>
       </div>
-
     </div>
   );
 }
