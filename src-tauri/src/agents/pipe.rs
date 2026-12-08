@@ -297,49 +297,16 @@ impl PipeCore {
         };
         let input = serde_json::from_str::<Value>(&input).unwrap_or_else(|_| json!({}));
         let request = self.normalize(input);
-        let id = request["id"].as_str().unwrap_or_default().to_string();
-        let (tx, rx) = mpsc::channel::<Value>();
-
-        pending().lock().expect("pending").insert(id.clone(), tx);
-        on_request(&request);
-
-        let deadline = Instant::now() + request_timeout();
-        let mut decision: Option<Value> = None;
-        let mut disconnected = false;
-        loop {
-            match rx.try_recv() {
-                Ok(value) => {
-                    decision = Some(value);
-                    break;
-                }
-                Err(TryRecvError::Disconnected) => break,
-                Err(TryRecvError::Empty) => {}
-            }
-            if !client_connected(pipe) {
-                disconnected = true;
-                break;
-            }
-            if Instant::now() >= deadline {
-                decision = Some(json!({"action": "ask", "reason": "no answer in time"}));
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-
-        pending().lock().expect("pending").remove(&id);
-        on_resolved(&id);
-
-        if disconnected {
+        let decision =
+            self.wait_decision(&request, &|| client_connected(pipe), on_request, on_resolved);
+        let Some(decision) = decision else {
             // The hook is gone: nothing to answer, just clean up.
             unsafe {
                 let _ = DisconnectNamedPipe(pipe);
                 let _ = CloseHandle(pipe);
             }
             return;
-        }
-
-        let decision =
-            decision.unwrap_or_else(|| json!({"action": "ask", "reason": "no answer in time"}));
+        };
         let _ = write_frame(pipe, &decision.to_string());
         unsafe {
             let _ = FlushFileBuffers(pipe);
@@ -349,6 +316,67 @@ impl PipeCore {
             let _ = DisconnectNamedPipe(pipe);
             let _ = CloseHandle(pipe);
         }
+    }
+
+    /// Announce a request, hold it until the card answers, then settle it.
+    ///
+    /// `alive` is polled while waiting; when it returns false the caller's
+    /// connection is gone, so the card is dropped and `None` comes back. The
+    /// pipe server and the loopback HTTP bridge share this flow.
+    pub fn wait_decision(
+        &self,
+        request: &Value,
+        alive: &dyn Fn() -> bool,
+        on_request: &(dyn Fn(&Value) + Send + Sync),
+        on_resolved: &(dyn Fn(&str) + Send + Sync),
+    ) -> Option<Value> {
+        let id = request["id"].as_str().unwrap_or_default().to_string();
+        let (tx, rx) = mpsc::channel::<Value>();
+
+        pending().lock().expect("pending").insert(id.clone(), tx);
+        on_request(request);
+
+        let deadline = Instant::now() + request_timeout();
+        let mut outcome: Option<Value> = None;
+        let mut disconnected = false;
+        loop {
+            match rx.try_recv() {
+                Ok(value) => {
+                    outcome = Some(value);
+                    break;
+                }
+                Err(TryRecvError::Disconnected) => break,
+                Err(TryRecvError::Empty) => {}
+            }
+            if !alive() {
+                disconnected = true;
+                break;
+            }
+            if Instant::now() >= deadline {
+                outcome = Some(json!({"action": "ask", "reason": "no answer in time"}));
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        pending().lock().expect("pending").remove(&id);
+        on_resolved(&id);
+
+        if disconnected {
+            None
+        } else {
+            Some(outcome.unwrap_or_else(|| json!({"action": "ask", "reason": "no answer in time"})))
+        }
+    }
+
+    /// Ids still waiting for a card answer (both transports).
+    pub fn waiting(&self) -> Vec<String> {
+        pending()
+            .lock()
+            .expect("pending")
+            .keys()
+            .cloned()
+            .collect()
     }
 
     /// Run the server loop. Returns `false` if another server already owns the

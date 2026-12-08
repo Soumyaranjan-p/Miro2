@@ -61,7 +61,7 @@ otherwise untouched (a `.json.miro-backup` is kept on first edit).
 | Claude Code | Connected | `PermissionRequest` hook in `~/.claude/settings.json` |
 | Codex | Connected | `PermissionRequest` hook in `~/.codex/hooks.json` |
 | ZCode | Connected | `PermissionRequest` hook in `~/.zcode/cli/config.json` (enables `hooks.enabled`) |
-| opencode | Connected | Plugin at `~/.config/opencode/plugins/miro-agent-requests.ts`; `permission.evaluate` on V2, `permission.asked` on V1. If the user has no `permission` block, `bash` and `edit` are set to `ask`. |
+| opencode | Connected | Plugin at `~/.config/opencode/plugins/miro-agent-requests.ts`; the `permission.ask` hook, with `permission.asked` as a fallback. Miro answers it over its loopback bridge and rewrites the plugin on every launch. If the user has no `permission` block, `bash` and `edit` are set to `ask`. |
 | Devin | Limited | Project-level integration only (`integrations/devin`); not auto-wired |
 | Kimi Code | Unsupported | Its permission event is observation-only, so Miro does not fake a decision |
 
@@ -83,28 +83,36 @@ allow** (only when the agent offers a scope), **Deny**, or **Answer later**.
 
 ### Transport
 
-In the app, requests travel over a per-user **named pipe**, not a localhost
-port. The pipe name is derived from the current user’s SID, its DACL grants
-that SID only, and remote clients are rejected. A hook verifies that the
-process serving the pipe is the Miro executable before writing anything; a
-named mutex keeps a second Miro from starting. Hook output is always the
-agent’s own schema, and the hook always exits 0 — a hook must never be the
-thing that fails a run.
+In the app, `--hook` agents travel over a per-user **named pipe**. The pipe
+name is derived from the current user’s SID, its DACL grants that SID only, and
+remote clients are rejected. A hook verifies that the process serving the pipe
+is the Miro executable before writing anything; a named mutex keeps a second
+Miro from starting. Hook output is always the agent’s own schema, and the hook
+always exits 0 — a hook must never be the thing that fails a run.
+
+opencode’s plugin runs inside opencode’s own process and cannot open a Windows
+named pipe, so Miro also serves the HTTP contract on `127.0.0.1:7717`. The
+listener is loopback only, and any request that carries an `Origin` header is
+refused, so a web page cannot raise cards. Both transports feed the same
+pending map and the same card.
 
 The pieces live in `src-tauri/src/agents`:
 
 - `pipe.rs` — Tauri-free pipe server/client, pending map, framing, timeout and
   decision rendering (unit-testable without a webview).
+- `http.rs` — the loopback bridge opencode posts to, sharing the same pending
+  map and card flow.
 - `adapters/` — one module per agent: parse its event into a generic request,
   render a generic decision back into its schema.
 - `install.rs` — discovery, wiring, backups and the Settings on/off switch.
 - `hook.rs` — the `miro --hook <agent>` process that reads stdin and prints
   the decision.
 
-### HTTP bridge (development)
+### HTTP bridge
 
-`scripts/bridge.mjs` is the adapter-development transport, used by
-`integrations/*` and the demo page. It follows the same contract:
+Miro serves `POST /requests` and `GET /health` itself. `scripts/bridge.mjs` is
+the same contract outside the app, with the rest of the surface (`/events`,
+`/reply`), used by `integrations/*` and the demo page:
 
 ```text
 POST /requests   hold an agent until the card answers  → decision JSON

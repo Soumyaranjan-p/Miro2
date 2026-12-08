@@ -22,7 +22,7 @@ const USAGE_PROVIDERS: Array<{ id: string; name: string }> = Object.entries(
 /** Per-agent state string → the short label the list shows. */
 const AGENT_STATE_LABEL: Record<string, string> = {
   connected: "Connected",
-  installed: "Ready",
+  installed: "Installed",
   notInstalled: "Not installed",
   limited: "Limited",
   unsupported: "Unsupported",
@@ -194,38 +194,43 @@ export function SettingsPage() {
               onChange={chooseAgents}
             />
           </div>
-          {agents.length > 0 && (
-            <ul className="settings-agents" aria-label="Agent support">
-              {agents.map((agent) => (
-                <li key={agent.id} className="settings-agent" data-state={agent.state}>
-                  <span className="settings-agent-name">{agent.name}</span>
-                  <span className="settings-agent-state">
-                    {AGENT_STATE_LABEL[agent.state] ?? agent.state}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className="settings-chips">
-            {USAGE_PROVIDERS.map(({ id, name }) => {
-              const enabled = (usage.providers[id] ?? { enabled: true }).enabled;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  className="settings-chip"
-                  aria-pressed={enabled}
-                  onClick={() => toggleProvider(id)}
-                >
-                  {name}
-                </button>
-              );
-            })}
-          </div>
         </section>
+
+        {/* Every agent Miro knows about, always, with what it can do. The list
+            spans both columns because a name and a state do not fit in one
+            half of a 420px notch without one of them truncating. */}
+        {agents.length > 0 && (
+          <ul className="settings-agents" aria-label="Agents and their state">
+            {agents.map((agent) => (
+              <li key={agent.id} className="settings-agent" data-state={agent.state}>
+                <span className="settings-agent-name">{agent.name}</span>
+                <span className="settings-agent-state">
+                  {AGENT_STATE_LABEL[agent.state] ?? agent.state}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <div className="settings-chips">
+          <span className="settings-chips-label">Usage</span>
+          {USAGE_PROVIDERS.map(({ id, name }) => {
+            const enabled = (usage.providers[id] ?? { enabled: true }).enabled;
+            return (
+              <button
+                key={id}
+                type="button"
+                className="settings-chip"
+                aria-pressed={enabled}
+                onClick={() => toggleProvider(id)}
+              >
+                {name}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <p className="settings-foot">Ctrl + Alt + N hides the notch</p>
     </div>
   );
 }

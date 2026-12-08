@@ -155,15 +155,9 @@ file that moved away keeps its row, dimmed, reading `Missing`.
 
 ## Settings — only what changes something
 
-Two groups, one 24px row height: the notch machine's session prefs, and the
-agents the Usage page shows. Auto-hide is the same white-slot segmented track
-the timer uses for lengths; switches are 30×17 so they can be hit without
-aiming; usage is a row of name chips — filled when the agent is shown,
-hairline when hidden — one press target each, instead of a switch per agent
-with a stray initial beside it. The Ctrl+Alt+N shortcut is a footnote under
-the columns rather than a row that looks like a setting. Rows that only held
-local state (Minimal notch, Clock & date) are gone: a switch that changes
-nothing is worse than no switch.
+Two groups, one 22px row height: the notch machine's session prefs, and the agents the Usage page shows. Auto-hide is the same white-slot segmented track the timer uses for lengths; switches are 30×17 so they can be hit without aiming; usage is a row of name chips — filled when the agent is shown, hairline when hidden — one press target each, instead of a switch per agent with a stray initial beside it.
+
+Every agent Miro knows about is listed, installed or not, as six 14px rows three across the full width: a state dot, the name, and what Miro can do with it (`Connected`, `Installed`, `Not installed`, `Limited`, `Unsupported`). The list spans both columns because a name and a state do not both fit in half of a 420px notch; as 22px pills in that half column the last three rows fell under the notch's bottom edge and looked missing. The whole page is sized to the 126px page area, with a scroll as a safety net for larger font metrics rather than as the normal case. The Ctrl+Alt+N shortcut lost its footnote row to the agent list — six rows and the chips fill the page — and lives in the README instead. Rows that only held local state (Minimal notch, Clock & date) are gone: a switch that changes nothing is worse than no switch.
 
 ## Transient states — overlays, never sections
 

@@ -1,33 +1,29 @@
 /**
  * opencode adapter — routes permission asks to the Miro card.
  *
- * opencode 1.19 loads a plugin from the plugins directory as an OBJECT with a
- * `server()` entrypoint (the V1 object form); a bare function export is
- * rejected outright — "Plugin ... must default export an object with server()"
- * — which is why the first version of this file never fired. Newer V2 builds
- * call `setup()` instead and ignore `server()`. Both entrypoints are exported
- * here and share one ask path, the shape opencode documents for supporting V1
- * and V2 from a single file.
+ * opencode 1.19.6 loads a plugin from the plugins directory as an OBJECT with a
+ * `server()` entrypoint, and calls the `permission.ask` hook when it is about
+ * to prompt. That is the hook this file registers: the 1.19.6 binary contains
+ * `permission.ask` and no `permission.evaluate`, so the earlier version of this
+ * file (which only registered an evaluate hook) never fired and opencode kept
+ * its own prompt.
  *
- *   setup()   V2: the `permission.evaluate` hook — set the event's effect.
- *   server()  V1: `permission.asked` / `permission.v2.asked` — reply with
- *             `client.postSessionIdPermissionsPermissionId`.
+ *   "permission.ask"  runs before the ask is published. Set `output.status` to
+ *                     "allow" or "deny"; leaving "ask" lets opencode prompt.
+ *   event             `permission.asked` / `permission.v2.asked`, kept for
+ *                     builds that only emit the event; replies over the
+ *                     opencode server. Both paths share one dedupe key, so a
+ *                     double delivery cards once.
  *
- * Both pause opencode on the blocking bridge call and answer the same way:
+ * Every path pauses opencode on a blocking bridge call and answers the same way:
  *
- *   allow → opencode runs the call ("always" is passed through on V1, where a
- *           scope exists to save it)
+ *   allow → opencode runs the call
  *   deny  → opencode rejects it with "Denied in Miro"
  *   ask   → nothing changes and opencode shows its own prompt (a timeout or
  *           "Answer later" lands here — never auto-decide)
  *
- * Install:
- *   node scripts/bridge.mjs                                  # the bridge
- *   cp integrations/opencode/agent-requests.ts ~/.config/opencode/plugins/
- *   # opencode.jsonc: "permission": { "edit": "ask", "bash": "ask" }
- *
- * The bridge protocol (POST /requests held open, 300s → "ask") is the contract;
- * if opencode renames these hooks, the bridge and the card still stand.
+ * The bridge is Miro's loopback server on http://127.0.0.1:7717 (the app serves
+ * it; `MIRO_BRIDGE` overrides the URL). Miro rewrites this file at startup.
  */
 
 const BRIDGE = process.env.MIRO_BRIDGE ?? "http://127.0.0.1:7717";
@@ -72,9 +68,9 @@ async function askCard(body: Record<string, unknown>): Promise<Decision> {
 }
 
 /**
- * One ask, at most once. A build that runs both entrypoints must not card the
- * same permission twice, and the evaluate hook has no request id of its own, so
- * both paths key on what the permission is about.
+ * One ask, at most once. A build that delivers both the hook and the event must
+ * not card the same permission twice, so both key on what the permission is
+ * about.
  */
 const carded = new Map<string, number>();
 const CARD_TTL_MS = 15_000;
@@ -89,6 +85,10 @@ function firstTime(key: string): boolean {
   return true;
 }
 
+function keyOf(sessionID: unknown, action: unknown, resources: readonly string[]): string {
+  return `${typeof sessionID === "string" ? sessionID : ""}|${String(action ?? "")}|${resources.join(",")}`;
+}
+
 function projectOf(ctx: unknown, fallback?: unknown): string {
   const input = ctx as { directory?: unknown; location?: { directory?: unknown } };
   for (const candidate of [fallback, input?.directory, input?.location?.directory]) {
@@ -97,27 +97,37 @@ function projectOf(ctx: unknown, fallback?: unknown): string {
   return process.cwd();
 }
 
-/** The perm request the card renders, from opencode's permission tuple. */
-function describe(action: string, resources: string[], where: string) {
-  const command = [action, ...resources].filter(Boolean).join(" ");
+/** `pattern` is a string on some asks and an array on others. */
+function patternsOf(permission: any): string[] {
+  const pattern = permission?.pattern;
+  if (typeof pattern === "string" && pattern) return [pattern];
+  if (Array.isArray(pattern)) {
+    return pattern.filter((entry: unknown): entry is string => typeof entry === "string" && !!entry);
+  }
+  return [];
+}
+
+/** The perm request the card renders, from opencode's permission fields. */
+function describe(action: string, resources: string[], title: string, where: string) {
+  const command = resources.join(" ") || title || action;
   return {
     kind: "perm",
     agent: "opencode",
     initials: "OC",
     project: where,
-    ask: `Can I ${command}?`,
+    ask: title || `Can I ${action} this?`,
     prefix: "$",
     command,
     where,
-    ...riskOf(action, resources),
+    ...riskOf(action, resources.length ? resources : [command]),
     alwaysLabel: `Always allow ${action} in this project`,
   };
 }
 
 /**
- * Basic auth for the plugin's own loopback server, if it was given a password.
- * The TUI usually runs it unsecured; a `serve` with OPENCODE_SERVER_PASSWORD
- * needs this or every reply is refused.
+ * Basic auth for the plugin's own server, if it was given a password. The TUI
+ * usually runs it unsecured; a `serve` with OPENCODE_SERVER_PASSWORD needs this
+ * or every reply is refused.
  */
 function authHeader(): Record<string, string> {
   const password = process.env.OPENCODE_SERVER_PASSWORD;
@@ -126,16 +136,12 @@ function authHeader(): Record<string, string> {
 }
 
 /**
- * Answer the permission opencode is holding.
+ * Answer the permission opencode is holding, for the event path only.
  *
- * The SDK helper `postSessionIdPermissionsPermissionId` posts to
- * `permission.respond` (`/session/{id}/permissions/{pid}`), which does not
- * resolve a V2 permission — it answers with a NotFoundError object rather than
- * throwing, so a caller that ignores the result believes it worked. The route
- * that actually resolves one is `v2.session.permission.reply`
- * (`POST /api/session/{sid}/permission/{rid}/reply`), and this build exposes
- * no SDK method for it, so it is called over the plugin's own server URL.
- * Older builds keep the V1 route as a fallback.
+ * `postSessionIdPermissionsPermissionId` posts to `permission.respond` and can
+ * answer a NotFoundError object rather than throwing. The route that resolves a
+ * V2 permission is `POST /api/session/{sid}/permission/{rid}/reply`, which the
+ * SDK does not expose, so it is called over the plugin's server URL first.
  */
 async function replyPermission(
   input: unknown,
@@ -144,10 +150,7 @@ async function replyPermission(
   decision: Decision,
 ): Promise<boolean> {
   const reply = decision.action === "deny" ? "reject" : decision.always ? "always" : "once";
-  // The host hands this over as a URL object, not a string, so stringify it
-  // rather than type-test it — a truthy non-string here used to skip this
-  // whole branch and leave every reply to the V1 route that cannot answer a
-  // V2 permission.
+  // The host hands this over as a URL object, not a string, so stringify it.
   const rawServerUrl = (input as { serverUrl?: unknown })?.serverUrl;
   const serverUrl = rawServerUrl ? String(rawServerUrl) : "";
 
@@ -160,9 +163,7 @@ async function replyPermission(
           method: "POST",
           headers: { "content-type": "application/json", ...authHeader() },
           body: JSON.stringify(
-            decision.action === "deny"
-              ? { reply, message: "Denied in Miro" }
-              : { reply },
+            decision.action === "deny" ? { reply, message: "Denied in Miro" } : { reply },
           ),
         },
       );
@@ -245,58 +246,12 @@ const plugin = {
   id: "miro-agent-requests",
 
   /**
-   * V2: the evaluate hook runs after opencode's own rules and before a prompt
-   * is published, so an event reaches the card only when opencode was about to
-   * ask. The answer becomes the permission's effect.
-   */
-  async setup(ctx: any) {
-    const permission = ctx?.permission;
-    if (!permission || typeof permission.hook !== "function") return;
-
-    const registration = await permission.hook("evaluate", async (event: any) => {
-      try {
-        if (!event || event.effect !== "ask") return;
-        const action =
-          typeof event.action === "string" && event.action ? event.action : "unknown";
-        const resources: string[] = Array.isArray(event.resources)
-          ? event.resources.filter((entry: unknown) => typeof entry === "string")
-          : [];
-        const where = projectOf(ctx);
-
-        const key = `${event.sessionID ?? ""}|${action}|${resources.join(",")}`;
-        if (!firstTime(key)) return;
-        const decision = await askCard(describe(action, resources, where));
-
-        if (decision.action === "allow") {
-          event.effect = "allow";
-          return;
-        }
-        if (decision.action === "deny") {
-          event.effect = "deny";
-          event.message = "Denied in Miro";
-        }
-        // "ask": untouched, so opencode asks itself.
-      } catch {
-        // A hook error must never reach opencode.
-      }
-    });
-
-    return () => {
-      try {
-        void registration?.dispose?.();
-      } catch {
-        // Unloading after the server is gone is fine.
-      }
-    };
-  },
-
-  /**
-   * V1: the shape this opencode's plugin loader actually calls, with the
-   * plugin input — client, project, directory. Two delivery paths feed one
-   * handler, deduped by request id: the `event` hook and the client stream.
+   * The shape this opencode's loader calls, with the plugin input: client,
+   * project, directory, serverUrl. Returns the hooks it registers.
    */
   async server(input: any) {
     const client = input?.client;
+    const where = projectOf(input);
     /** Bridge requests still held open, so a native answer can drop the card. */
     const pending = new Map<string, AbortController>();
     /** Request ids already taken to the bridge — both paths share it. */
@@ -306,9 +261,7 @@ const plugin = {
       if (handled.has(request.id)) return;
       handled.add(request.id);
 
-      const where = projectOf(input);
-      const key = `${request.sessionID}|${request.permission}|${request.patterns.join(",")}`;
-      if (!firstTime(key)) {
+      if (!firstTime(keyOf(request.sessionID, request.permission, request.patterns))) {
         handled.delete(request.id);
         return;
       }
@@ -316,7 +269,9 @@ const plugin = {
       const controller = new AbortController();
       pending.set(request.id, controller);
       try {
-        const decision = await askCard(describe(request.permission, request.patterns, where));
+        const decision = await askCard(
+          describe(request.permission, request.patterns, "", where),
+        );
         if (decision.action === "ask") return; // opencode prompts itself
         await replyPermission(input, client, request, decision);
       } catch {
@@ -365,9 +320,38 @@ const plugin = {
     })();
 
     return {
+      /**
+       * The ask opencode is about to publish. Answering here is the whole
+       * result: opencode reads `output.status` and never shows its own prompt
+       * when it becomes allow or deny.
+       */
+      "permission.ask": async (permission: any, output: any) => {
+        try {
+          if (!output || output.status !== "ask") return;
+          const action =
+            typeof permission?.type === "string" && permission.type ? permission.type : "unknown";
+          const resources = patternsOf(permission);
+          const key = keyOf(permission?.sessionID, action, resources);
+          if (!firstTime(key)) return;
+
+          const decision = await askCard(
+            describe(action, resources, String(permission?.title ?? ""), where),
+          );
+          if (decision.action === "allow") {
+            output.status = "allow";
+          } else if (decision.action === "deny") {
+            output.status = "deny";
+          }
+          // "ask": untouched, so opencode asks itself.
+        } catch {
+          // A hook error must never reach opencode.
+        }
+      },
+
       event: async ({ event }: { event: any }) => {
         await handle(event);
       },
+
       dispose: async () => {
         stream.abort();
       },

@@ -2665,14 +2665,23 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding-top: 2px;
+  padding-top: 0;
+  /* Safety net, not the plan: the rows above are sized to fit the 126px page
+     area. If a larger font metric ever pushes them over, the page scrolls
+     instead of clipping an agent off the bottom edge. */
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.18) transparent;
 }
 
 .settings-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: start;
-  gap: var(--space-4);
+  /* Rows are tight because the agent list and the usage chips now span both
+     columns: three stacked rows have to share the 126px page with the two
+     groups above them. */
+  gap: 4px var(--space-4);
 }
 
 .settings-group {
@@ -2695,7 +2704,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  height: 24px;
+  height: 22px;
 }
 
 .settings-label {
@@ -2787,33 +2796,38 @@
   background: var(--i-fill);
 }
 
-/* Per-agent support list: a dot, the name, and what Miro can do with it. */
+/* Per-agent support list: a dot, the name, and what Miro can do with it, as
+   six 14px rows three to a line across the full width. Pills were 22px tall
+   and wrapped one per line inside a half column, so the last three agents
+   ended up under the notch's bottom edge — the list was complete and looked
+   truncated. Rows fit all six in 34px and never truncate a state. */
 .settings-agents {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px 10px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .settings-agent {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 5px;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 6px;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+  min-width: 0;
+  height: 14px;
   color: var(--i-dim);
   font-size: var(--type-label-size);
   font-weight: var(--type-label-weight);
   letter-spacing: var(--type-label-tracking);
+  line-height: 1;
   white-space: nowrap;
 }
 
 .settings-agent::before {
   content: "";
+  flex: none;
   width: 5px;
   height: 5px;
   border-radius: 50%;
@@ -2830,7 +2844,17 @@
   opacity: 0.55;
 }
 
+.settings-agent-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The state belongs to the name beside it. Pushed to the cell's right edge it
+   sat nearer the next agent's dot than its own name, so the row read as
+   "Claude Code … Connected ● Codex". */
 .settings-agent-state {
+  flex: none;
   color: var(--i-text);
   opacity: 0.7;
 }
@@ -2838,13 +2862,26 @@
 /* Agents are chips that carry their own name: filled means "on the Usage
    page", a hairline means hidden. One press target each. */
 .settings-chips {
+  grid-column: 1 / -1;
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 4px;
 }
 
+/* The chips lost their place under the AI usage heading when the agent list
+   took that spot, so the row carries its own one-word label. */
+.settings-chips-label {
+  margin-right: 2px;
+  color: var(--i-dim);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  line-height: var(--type-label-leading);
+}
+
 .settings-chip {
-  height: 22px;
+  height: 20px;
   padding: 0 8px;
   border: 0;
   border-radius: 6px;
@@ -2871,15 +2908,6 @@
   .settings-chip:hover {
     color: var(--i-text);
   }
-}
-
-.settings-foot {
-  margin-top: auto;
-  color: var(--i-dim);
-  font-size: var(--type-label-size);
-  font-weight: var(--type-label-weight);
-  letter-spacing: var(--type-label-tracking);
-  line-height: var(--type-label-leading);
 }
 
 /* ------------------------------------------------------------- states */

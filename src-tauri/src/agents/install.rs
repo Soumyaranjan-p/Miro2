@@ -85,17 +85,40 @@ fn zcode_config() -> Option<PathBuf> {
     home().map(|dir| dir.join(".zcode").join("cli").join("config.json"))
 }
 
+/// Every `~/.config/opencode` this machine could be using. opencode reads the
+/// dotfile path on Windows too, so the app must look at the same one instead
+/// of inventing an `%APPDATA%` folder of its own. `USERPROFILE` leads because
+/// that is the home the rest of this file uses; `HOME` is the same directory on
+/// a normal Windows box but is what a shell-spawned agent resolves.
+fn opencode_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    for key in ["USERPROFILE", "HOME"] {
+        if let Some(value) = std::env::var_os(key) {
+            let dir = PathBuf::from(value).join(".config").join("opencode");
+            if !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        }
+    }
+    dirs
+}
+
+/// The config directory to write into: the one that already exists, otherwise
+/// the conventional one (which `wire_opencode` creates on demand).
+fn opencode_config_dir() -> Option<PathBuf> {
+    let dirs = opencode_dirs();
+    dirs.iter()
+        .find(|dir| dir.is_dir())
+        .cloned()
+        .or_else(|| dirs.into_iter().next())
+}
+
 fn opencode_config() -> Option<PathBuf> {
-    home().map(|dir| dir.join(".config").join("opencode").join("opencode.json"))
+    opencode_config_dir().map(|dir| dir.join("opencode.json"))
 }
 
 fn opencode_plugin() -> Option<PathBuf> {
-    home().map(|dir| {
-        dir.join(".config")
-            .join("opencode")
-            .join("plugins")
-            .join("miro-agent-requests.ts")
-    })
+    opencode_config_dir().map(|dir| dir.join("plugins").join("miro-agent-requests.ts"))
 }
 
 fn prefs_path(app: &AppHandle) -> Option<PathBuf> {
@@ -141,6 +164,28 @@ fn on_path(bin: &str) -> bool {
     false
 }
 
+/// npm installs a `.cmd` shim into `%APPDATA%\npm` and only *sometimes* puts
+/// that directory on PATH — an app launched from Explorer often inherits a
+/// PATH without it, so the shim folder is checked directly as well.
+fn npm_shim(bin: &str) -> bool {
+    let Some(appdata) = std::env::var_os("APPDATA") else {
+        return false;
+    };
+    let dir = PathBuf::from(appdata).join("npm");
+    ["cmd", "exe", "bat", "ps1"]
+        .iter()
+        .any(|ext| dir.join(format!("{bin}.{ext}")).is_file())
+}
+
+/// opencode counts as installed when the binary is reachable (PATH or npm's
+/// shim folder) **or** when its config directory is already there — a machine
+/// that has run `opencode` once has the folder even if the shim moved.
+fn opencode_installed() -> bool {
+    on_path("opencode")
+        || npm_shim("opencode")
+        || opencode_dirs().iter().any(|dir| dir.is_dir())
+}
+
 fn installed(id: &str) -> bool {
     match id {
         "claude" => {
@@ -157,13 +202,7 @@ fn installed(id: &str) -> bool {
                 .unwrap_or(false)
                 || on_path("codex")
         }
-        "opencode" => {
-            opencode_config()
-                .and_then(|path| path.parent().map(Path::to_path_buf))
-                .map(|dir| dir.is_dir())
-                .unwrap_or(false)
-                || on_path("opencode")
-        }
+        "opencode" => opencode_installed(),
         "zcode" => {
             zcode_config()
                 .and_then(|path| path.parent().map(Path::to_path_buf))
@@ -554,7 +593,13 @@ mod tests {
         fs::create_dir_all(dir.join(".codex")).unwrap();
         fs::create_dir_all(dir.join(".zcode").join("cli")).unwrap();
         fs::create_dir_all(dir.join(".config").join("opencode")).unwrap();
-        unsafe { std::env::set_var("USERPROFILE", &dir) };
+        // Both, because opencode's config dir is resolved from either one: a
+        // test that left HOME pointing at the real profile would write into the
+        // developer's own ~/.config/opencode.
+        unsafe {
+            std::env::set_var("USERPROFILE", &dir);
+            std::env::set_var("HOME", &dir);
+        }
         (dir, guard)
     }
 
@@ -626,6 +671,121 @@ mod tests {
         let text = fs::read_to_string(&config).unwrap();
         assert!(text.contains("\"allow\""), "{text}");
         let _ = fs::remove_dir_all(home);
+    }
+
+    /// Puts the environment back however it was, even if an assertion panics:
+    /// the next test in this module reads the same variables.
+    struct EnvRestore(Vec<(&'static str, Option<std::ffi::OsString>)>);
+
+    impl EnvRestore {
+        fn capture(keys: &[&'static str]) -> Self {
+            Self(
+                keys.iter()
+                    .map(|key| (*key, std::env::var_os(key)))
+                    .collect(),
+            )
+        }
+    }
+
+    impl Drop for EnvRestore {
+        fn drop(&mut self) {
+            for (key, value) in &self.0 {
+                unsafe {
+                    match value {
+                        Some(value) => std::env::set_var(key, value),
+                        None => std::env::remove_var(key),
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn opencode_is_detected_from_path_or_its_config_dir() {
+        let _guard = SANDBOX_LOCK.lock().unwrap();
+        let _env = EnvRestore::capture(&["USERPROFILE", "HOME", "PATH", "APPDATA"]);
+
+        let dir = std::env::temp_dir().join(format!("miro-opencode-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let bare = dir.join("bare");
+        let npm = dir.join("roaming").join("npm");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&bare).unwrap();
+        unsafe {
+            std::env::set_var("USERPROFILE", &home);
+            std::env::set_var("HOME", &home);
+            std::env::set_var("PATH", &bare);
+            std::env::set_var("APPDATA", dir.join("roaming"));
+        }
+
+        // Nothing on PATH, no shim, no config dir: not installed.
+        assert!(!installed("opencode"));
+
+        // Config dir only.
+        fs::create_dir_all(home.join(".config").join("opencode")).unwrap();
+        assert!(installed("opencode"), "~/.config/opencode counts on its own");
+
+        // A shim on PATH only.
+        let _ = fs::remove_dir_all(home.join(".config"));
+        assert!(!installed("opencode"));
+        fs::write(bare.join("opencode.cmd"), "@echo off\r\n").unwrap();
+        assert!(installed("opencode"), "opencode.cmd on PATH counts");
+        fs::remove_file(bare.join("opencode.cmd")).unwrap();
+
+        // npm's shim folder, with a PATH that does not mention it — how a
+        // double-clicked app sees the machine.
+        fs::create_dir_all(&npm).unwrap();
+        fs::write(npm.join("opencode.cmd"), "@echo off\r\n").unwrap();
+        assert!(installed("opencode"), "%APPDATA%\\npm\\opencode.cmd counts");
+
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn wiring_creates_the_opencode_config_dir() {
+        let (home, _guard) = sandbox();
+        // A machine where opencode was found but has no config folder yet.
+        let _ = fs::remove_dir_all(home.join(".config"));
+
+        wire_opencode().unwrap();
+
+        let plugin = home
+            .join(".config")
+            .join("opencode")
+            .join("plugins")
+            .join("miro-agent-requests.ts");
+        assert!(plugin.is_file(), "wiring creates ~/.config/opencode/plugins");
+        let config = home.join(".config").join("opencode").join("opencode.json");
+        let text = fs::read_to_string(config).unwrap();
+        assert!(text.contains("\"bash\": \"ask\""), "{text}");
+
+        let _ = fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn every_agent_is_listed_with_a_state() {
+        let (_home, _guard) = sandbox();
+
+        // The list is fixed and complete: Settings shows all six, whatever is
+        // installed, so a missing agent can never be mistaken for "not found".
+        let ids: Vec<&str> = AGENTS.iter().map(|(id, _)| *id).collect();
+        assert_eq!(
+            ids,
+            ["claude", "codex", "zcode", "opencode", "devin", "kimi"]
+        );
+
+        // Capability wins over installation for the two that cannot be wired.
+        assert_eq!(state_of("devin"), "limited");
+        assert_eq!(state_of("kimi"), "unsupported");
+
+        for id in ["claude", "codex", "zcode", "opencode"] {
+            let state = state_of(id);
+            assert!(
+                matches!(state.as_str(), "connected" | "installed" | "notInstalled"),
+                "{id}: {state}"
+            );
+        }
     }
 
     #[test]

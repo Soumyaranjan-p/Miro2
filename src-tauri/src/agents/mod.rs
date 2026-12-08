@@ -12,6 +12,7 @@
 pub mod hook;
 pub mod adapters;
 mod bridge;
+mod http;
 mod install;
 mod pipe;
 
@@ -25,6 +26,9 @@ pub use pipe::acquire_single_instance;
 /// agent we can find is pointed at it.
 pub fn start(app: &AppHandle) {
     bridge::spawn_server(app.clone());
+    // opencode's plugin runs in its own process and talks HTTP, so the app
+    // serves the same card flow on loopback as well as on the pipe.
+    http::spawn_server(app.clone());
     install::autowire(app);
 }
 

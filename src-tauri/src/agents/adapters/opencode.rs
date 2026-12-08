@@ -1,7 +1,7 @@
 //! opencode adapter.
 //!
-//! opencode has no stdin/stdout hook: a plugin answers `permission.evaluate`
-//! (V2) or `permission.asked` (V1). The live plugin lives in
+//! opencode has no stdin/stdout hook: its plugin answers the `permission.ask`
+//! hook (1.19.6) or the `permission.asked` event. The live plugin lives in
 //! `integrations/opencode/agent-requests.ts`; this adapter models the same
 //! evaluate event so the decision logic is covered by fixture tests offline.
 //!
