@@ -209,21 +209,3 @@ export interface BluetoothDeviceState {
 export interface BluetoothState {
   devices: BluetoothDeviceState[];
 }
-
-/** One coding agent Miro knows how to wire itself into. */
-export interface AgentStatus {
-  id: string;
-  name: string;
-  /** The agent's own config exists on this machine (or it is on PATH). */
-  installed: boolean;
-  /** Miro's hook is in that config right now. */
-  wired: boolean;
-  /** `connected` | `installed` | `notInstalled` | `limited` | `unsupported`. */
-  state: string;
-}
-
-/** Mirrors `AgentsState` in `src-tauri/src/agents/install.rs`. */
-export interface AgentsState {
-  enabled: boolean;
-  agents: AgentStatus[];
-}

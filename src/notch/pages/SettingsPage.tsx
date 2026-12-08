@@ -1,16 +1,14 @@
 import { useEffect, useState } from "react";
 
 import {
-  getAgentsState,
   getUsageSettings,
   isTauri,
   notchPrefsGet,
   notchPrefsSet,
-  setAgentsEnabled,
   setUsageSettings,
 } from "../../ipc/client";
 import { mockUsageSettings } from "../../ipc/mock";
-import type { AgentStatus, UsageSettings } from "../../ipc/types";
+import type { UsageSettings } from "../../ipc/types";
 import { ISLAND_CONFIG } from "../islandConfig";
 import { PROVIDER_NAMES } from "./UsagePage";
 
@@ -18,15 +16,6 @@ import { PROVIDER_NAMES } from "./UsagePage";
 const USAGE_PROVIDERS: Array<{ id: string; name: string }> = Object.entries(
   PROVIDER_NAMES,
 ).map(([id, name]) => ({ id, name }));
-
-/** Per-agent state string → the short label the list shows. */
-const AGENT_STATE_LABEL: Record<string, string> = {
-  connected: "Connected",
-  installed: "Installed",
-  notInstalled: "Not installed",
-  limited: "Limited",
-  unsupported: "Unsupported",
-};
 
 /** Auto-hide speeds for the collapsed → sliver sink, in ms. */
 const HIDE_SPEEDS: Array<{ label: string; ms: number }> = [
@@ -74,21 +63,6 @@ export function SettingsPage() {
     ISLAND_CONFIG.hideDelay,
   );
   const [usage, setUsage] = useState<UsageSettings>({ providers: {} });
-  const [agentsOn, setAgentsOn] = useState(true);
-  const [agents, setAgents] = useState<AgentStatus[]>([]);
-
-  useEffect(() => {
-    let cancelled = false;
-    void getAgentsState().then((loaded) => {
-      if (!cancelled) {
-        setAgentsOn(loaded.enabled);
-        setAgents(loaded.agents);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -138,17 +112,6 @@ export function SettingsPage() {
     void notchPrefsSet(next, autoHideDelayMs);
   };
 
-  /* Off removes Miro's hook from every agent's config; on puts it back. The
-     app does the file work, so this switch is the whole setup. */
-  const chooseAgents = () => {
-    const next = !agentsOn;
-    setAgentsOn(next);
-    void setAgentsEnabled(next).then((state) => {
-      setAgentsOn(state.enabled);
-      setAgents(state.agents);
-    });
-  };
-
   return (
     <div className="page settings-page">
       <div className="settings-grid">
@@ -180,45 +143,6 @@ export function SettingsPage() {
             </div>
           </div>
         </section>
-
-        <section className="settings-group" aria-labelledby="settings-usage">
-          <p className="settings-heading" id="settings-usage">
-            AI usage
-          </p>
-          <div className="settings-row">
-            <span className="settings-label">Agent requests</span>
-            <Switch
-              label="Ask me in Miro when an agent needs permission"
-              checked={agentsOn}
-              onChange={chooseAgents}
-            />
-          </div>
-        </section>
-
-        {/* Every agent Miro knows about is listed, installed or not, as six 14px
-            rows three across the full width: a state dot, the name, and what Miro
-            can do with it (`Connected`, `Installed`, `Not installed`, `Limited`,
-            `Unsupported`). The list spans both columns because a name and a state
-            do not both fit in half of a 420px notch; as 22px pills in that half
-            column the last three rows fell under the notch's bottom edge and looked
-            missing. The whole page is sized to the 126px page area, with a scroll
-            as a safety net for larger font metrics rather than as the normal case. */}
-        {agents.length > 0 && (
-          <ul className="settings-agents" aria-label="Agents and their state">
-            {agents.map((agent) => (
-              <li
-                key={agent.id}
-                className="settings-agent"
-                data-state={agent.state}
-              >
-                <span className="settings-agent-name">{agent.name}</span>
-                <span className="settings-agent-state">
-                  {AGENT_STATE_LABEL[agent.state] ?? agent.state}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
 
         <div className="settings-chips">
           <span className="settings-chips-label">Usage</span>

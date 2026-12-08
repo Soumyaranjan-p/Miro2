@@ -9,12 +9,10 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(() => ({
   plugins: [react(), tailwindcss()],
 
-  // The notch is the app; demo.html is the agent-request preview page.
   build: {
     rollupOptions: {
       input: {
         main: "index.html",
-        demo: "demo.html",
       },
     },
   },

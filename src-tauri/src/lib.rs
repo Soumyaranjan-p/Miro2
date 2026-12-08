@@ -3,7 +3,6 @@ use std::sync::mpsc;
 use tauri::Manager;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
-pub mod agents;
 mod app;
 mod audio;
 mod bluetooth;
@@ -56,9 +55,6 @@ pub fn run() {
             ipc::commands::shelf_open,
             ipc::commands::usage_settings_get,
             ipc::commands::usage_settings_set,
-            agents::agents_status,
-            agents::agents_set,
-            agents::agent_answer
         ])
         .setup(|app| {
             // Persisted state first: the focus thread presets its timer from
@@ -88,10 +84,6 @@ pub fn run() {
             let lyrics_state = lyrics_runtime.shared();
             app.manage(lyrics_runtime);
             lyrics::spawn(app.handle().clone(), lyrics_rx, lyrics_state);
-
-            // Agent requests: the bridge lives in this process, and every
-            // installed coding agent is pointed at it before the first hover.
-            agents::start(app.handle());
 
             app::notch::spawn(app.handle().clone());
             media::spawn(app.handle().clone(), rx);

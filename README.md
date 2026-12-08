@@ -12,7 +12,6 @@ Miro rests as a 4 px sliver. A deliberate hover (120 ms) raises it; leaning away
 - **Typing hold** — any notch input keeps the notch expanded and focused so it cannot walk down mid-sentence.
 - **Escape hatch** — `Ctrl + Alt + N` hides or restores the notch.
 - **Transient moments** — charger plugged in and Bluetooth audio devices connecting/disconnecting play a short self-dismissing animation.
-- **Agent requests override everything** — a coding agent waiting for permission brings the notch up over fullscreen apps and the off-switch, and hands the previous state back when the card closes.
 
 ## Pages
 
@@ -25,65 +24,7 @@ Miro rests as a 4 px sliver. A deliberate hover (120 ms) raises it; leaning away
 | **Water** | User-set daily goal, one-tap glasses, day strip of pours, resets at local midnight |
 | **Shelf** | Temporary holding area for dropped files, folders, links and text |
 | **To-do** | One-line tasks: add on Enter or +, complete with check, delete, rename in place |
-| **Settings** | Hide-in-fullscreen, auto-hide speed, agent-request wiring, which AI-usage providers appear |
-
-## Agent permission requests
-
-The card is the point of Miro: when a coding agent would stop and ask "may I run this?", the ask appears in the notch instead of a terminal prompt. The agent stays blocked on its own hook until you decide.
-
-**Miro wires itself in.** On first launch it finds installed agents and writes its own hook into each one's user-level config. The hook command is the Miro executable with `--hook <agent>`, so nothing depends on Node, npm or this repository being present. Settings can turn the whole thing off and back on; turning it off removes only Miro's entries and leaves the agent's config otherwise untouched (a `.json.miro-backup` is kept on first edit).
-
-| Agent | State | How it connects |
-|---|---|---|
-| Claude Code | Connected | `PermissionRequest` hook in `~/.claude/settings.json` |
-| Codex | Connected | `PermissionRequest` hook in `~/.codex/hooks.json` |
-| ZCode | Connected | `PermissionRequest` hook in `~/.zcode/cli/config.json` (enables `hooks.enabled`) |
-| opencode | Connected | Plugin at `~/.config/opencode/plugins/miro-agent-requests.ts` |
-| Devin | Limited | Project-level integration only (`integrations/devin`); not auto-wired |
-| Kimi Code | Unsupported | Its permission event is observation-only, so Miro does not fake a decision |
-
-### The card
-
-One request at a time, FIFO. The card shows the agent exactly as it names itself, the project, what it wants to do, where, and a plain-language risk ("Runs code", "Writes files", "Deletes data"). Choose **Allow**, **Always allow** (only when the agent offers a scope), **Deny**, or **Answer later**.
-
-- The notch raises itself and focuses for the card, with a 600 ms guard so a reflex keypress cannot answer it by accident.
-- **Answer later** closes the card but leaves the request waiting; the agent pill takes the clock's slot until you come back.
-- A decision is confirmed with a toast. "Later" never gets one.
-- Miro never auto-approves, auto-denies or auto-times-out a request. If the card is never answered, the transport eventually returns "ask" and the agent shows its own native prompt.
-
-### Transport
-
-In the app, `--hook` agents travel over a per-user named pipe. The pipe name is derived from the current user's SID, its DACL grants that SID only, and remote clients are rejected. A hook verifies that the process serving the pipe is the Miro executable before writing anything; a named mutex keeps a second Miro from starting. Hook output is always the agent's own schema, and the hook always exits 0 — a hook must never be the thing that fails a run.
-
-opencode's plugin runs inside opencode's own process and cannot open a Windows named pipe, so Miro also serves the HTTP contract on `127.0.0.1:7717`. The listener is loopback only, and any request that carries an `Origin` header is refused, so a web page cannot raise cards. Both transports feed the same pending map and the same card.
-
-The pieces live in `src-tauri/src/agents`:
-
-- `pipe.rs` — Tauri-free pipe server/client, pending map, framing, timeout and decision rendering (unit-testable without a webview).
-- `http.rs` — the loopback bridge opencode posts to, sharing the same pending map and card flow.
-- `adapters/` — one module per agent: parse its event into a generic request, render a generic decision back into its schema.
-- `install.rs` — discovery, wiring, backups and the Settings on/off switch.
-- `hook.rs` — the `miro --hook <agent>` process that reads stdin and prints the decision.
-
-### HTTP bridge
-
-Miro serves `POST /requests` and `GET /health` itself. `scripts/bridge.mjs` is the same contract outside the app, with the rest of the surface (`/events`, `/reply`), used by integrations and the demo page:
-
-```text
-POST /requests   hold an agent until the card answers  → decision JSON
-GET  /events     SSE feed: snapshot, request, resolved
-POST /reply      the card's answer
-GET  /health     { ok, waiting: [ids] }
-```
-
-A request body is `{ kind, agent, initials, project, ask, ... }` where `kind` is `perm`, `choice` or `text`. Permission asks add `command`, `prefix` (`$`/`open`), `where`, `risk`, `riskLabel` and an optional `alwaysLabel`. The held response is `{ action: "allow" | "deny" | "choice" | "text" | "ask" }`, with `always`, `index`, `value` or `reason` as applicable. `BRIDGE_PORT` (default `7717`) and `BRIDGE_TIMEOUT_MS` (default `300000`) are configurable.
-
-Aborting the held request is the agent's clean cancel path; the bridge then resolves it as `ask`.
-
-```powershell
-node scripts/bridge.mjs
-# then open http://localhost:1420/demo.html in `npm run dev`
-```
+| **Settings** | Hide-in-fullscreen, auto-hide speed, which AI-usage providers appear |
 
 ## AI usage, without the cloud
 
@@ -108,13 +49,11 @@ src/
   App.tsx                 routes the notch vs. preview shell
   app/                    app model: snapshot, commands, clock, formatting
   notch/                  Island shell, hover/spring morph, pages, transients
-  agent-requests/         request card, queue, pill, toast, demo fixtures
   ipc/                    typed client, Tauri event subscriptions, mocks
   motion/                 spring presets and drivers
   styles/                 tokens and component CSS
 src-tauri/src/
-  main.rs                 `--hook` entry, single-instance guard, app start
-  agents/                 named-pipe bridge, adapters, hook runner, installer
+  main.rs                 app start
   app/                    notch placement, hover machine, fullscreen detection
   media.rs  audio.rs      SMTC playback and Core Audio volume
   lyrics.rs               LRCLIB fetch and LRC parsing
@@ -148,7 +87,7 @@ npx tsc --noEmit
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-`npm run dev` alone serves the browser build at `http://localhost:1420`; `demo.html` shows the agent-request surfaces with fixtures or live bridge requests.
+`npm run dev` alone serves the browser build at `http://localhost:1420`.
 
 ## Docs
 

@@ -2,11 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 
-import { createMockSnapshot, mockAgentsState, mockUsageSettings } from "./mock";
-import type { AgentRequest } from "../agent-requests/types";
-import type { AgentResult } from "../agent-requests/types";
+import { createMockSnapshot, mockUsageSettings } from "./mock";
 import type {
-  AgentsState,
   AppSnapshot,
   BluetoothState,
   FocusState,
@@ -170,47 +167,6 @@ export async function getUsageSettings(): Promise<UsageSettings> {
 export async function setUsageSettings(settings: UsageSettings): Promise<void> {
   if (!isTauri) return;
   await invoke("usage_settings_set", { settings });
-}
-
-/* ── agent requests ── */
-
-/** Which coding agents Miro found, and whether its hook is in their config. */
-export async function getAgentsState(): Promise<AgentsState> {
-  if (!isTauri) return mockAgentsState();
-  return invoke<AgentsState>("agents_status");
-}
-
-/** Listen for incoming agent requests pushed from the Rust pipe server. */
-export async function onAgentRequest(
-  handler: (request: AgentRequest) => void,
-): Promise<UnlistenFn> {
-  if (!isTauri) return () => {};
-  return listen<AgentRequest>("agent:request", (event) => handler(event.payload));
-}
-
-/** Listen for resolutions (answered elsewhere / timed out). */
-export async function onAgentResolved(
-  handler: (id: string) => void,
-): Promise<UnlistenFn> {
-  if (!isTauri) return () => {};
-  return listen<{ id: string }>("agent:resolved", (event) =>
-    handler(event.payload.id),
-  );
-}
-
-/** Answer an agent request through the Tauri command (named pipe). */
-export async function agentAnswer(
-  id: string,
-  result: AgentResult,
-): Promise<boolean> {
-  if (!isTauri) return true;
-  return invoke<boolean>("agent_answer", { id, result });
-}
-
-/** The Settings switch. On wires every detected agent; off removes the hooks. */
-export async function setAgentsEnabled(enabled: boolean): Promise<AgentsState> {
-  if (!isTauri) return { ...mockAgentsState(), enabled };
-  return invoke<AgentsState>("agents_set", { enabled });
 }
 
 /* Preview sources for the System page and transient states live in mock.ts;

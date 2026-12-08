@@ -1,0 +1,224 @@
+/* Choose Your Layout — standalone screen.
+   Colors match the design artifact's tokens (black bg, charcoal surfaces). */
+
+.lc-root {
+  min-height: 100vh;
+  width: 100%;
+  background: #000000;
+  color: #e0e0e0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 64px;
+  font-family: var(--font-sans, "SF Pro Display", "SF Pro Text", "SF Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.lc-sections {
+  display: flex;
+  gap: 64px;
+  width: 100%;
+  max-width: 1280px;
+  align-items: flex-start;
+}
+
+.lc-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.lc-col--left {
+  width: 360px;
+  flex-shrink: 0;
+}
+
+.lc-col--right {
+  flex: 1;
+  min-width: 0;
+}
+
+.lc-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #b0b0b0;
+  margin: 0 0 4px;
+  text-transform: uppercase;
+}
+
+.lc-emoji-title {
+  font-size: 40px;
+  line-height: 1;
+  margin: 0 0 24px;
+  letter-spacing: 0.04em;
+}
+
+/* Option cards */
+.lc-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lc-opt {
+  background: #1e1e1e;
+  border: 1px solid #555555;
+  border-radius: 12px;
+  padding: 12px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  transition: border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.lc-opt:hover {
+  border-color: #6a6a6a;
+}
+
+.lc-opt:active {
+  transform: scale(0.97);
+}
+
+.lc-opt[data-selected="true"] {
+  border-color: #4a7fd6;
+  box-shadow: 0 0 0 1px #4a7fd6 inset;
+}
+
+.lc-opt:focus-visible {
+  outline: 2px solid rgba(74, 127, 214, 0.9);
+  outline-offset: 2px;
+}
+
+.lc-bar {
+  width: 100%;
+  height: 32px;
+  background: #1e1e1e;
+  border-radius: 6px;
+  display: flex;
+  overflow: hidden;
+}
+
+.lc-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  background: #2a2a2a;
+  transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lc-slot--blue {
+  background: #4a7fd6;
+}
+
+.lc-slot--blue .lc-term-icon {
+  color: #ffffff;
+}
+
+.lc-slot .lc-term-icon {
+  color: #e0e0e0;
+  opacity: 0.7;
+}
+
+/* grid-based bar (option 3) */
+.lc-bar--grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+/* Thumbnails */
+.lc-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+
+.lc-thumb {
+  background: #1e1e1e;
+  border: 1px solid #555555;
+  border-radius: 12px;
+  padding: 8px;
+  width: 100%;
+  aspect-ratio: 200 / 120;
+  cursor: pointer;
+  display: flex;
+  transition: border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.lc-thumb:hover {
+  border-color: #6a6a6a;
+}
+
+.lc-thumb:active {
+  transform: scale(0.97);
+}
+
+.lc-thumb[data-selected="true"] {
+  border-color: #4a7fd6;
+  border-width: 2px;
+  box-shadow: 0 0 0 1px rgba(74, 127, 214, 0.35);
+}
+
+.lc-thumb:focus-visible {
+  outline: 2px solid rgba(74, 127, 214, 0.9);
+  outline-offset: 2px;
+}
+
+.lc-thumb-inner {
+  flex: 1;
+  background: #3a3a3a;
+  border-radius: 6px;
+  overflow: hidden;
+  display: flex;
+  padding: 0;
+  gap: 2px;
+}
+
+.lc-pane {
+  flex: 1;
+  background: #2a2a2a;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+}
+
+.lc-pane .lc-term-icon {
+  color: #e0e0e0;
+  opacity: 0.85;
+}
+
+/* reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .lc-opt,
+  .lc-thumb,
+  .lc-slot {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+/* responsive: stack columns on narrow screens */
+@media (max-width: 900px) {
+  .lc-sections {
+    flex-direction: column;
+    gap: 32px;
+  }
+  .lc-col--left {
+    width: 100%;
+  }
+  .lc-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

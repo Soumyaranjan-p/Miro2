@@ -1,13 +1,15 @@
 import { NotchProvider } from "./app/model";
-import { DesktopRequests } from "./agent-requests/DesktopRequests";
 import Notch from "./notch/Notch";
+import { LayoutChooser } from "./layout/LayoutChooser";
 
 export default function App() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("view") === "layout") {
+    return <LayoutChooser />;
+  }
   return (
     <NotchProvider>
-      <DesktopRequests>
-        <Notch />
-      </DesktopRequests>
+      <Notch />
     </NotchProvider>
   );
 }

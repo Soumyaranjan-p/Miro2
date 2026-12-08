@@ -1,5 +1,4 @@
 import type {
-  AgentsState,
   AppSnapshot,
   BluetoothState,
   PowerState,
@@ -77,22 +76,6 @@ export function mockUsageState(): UsageState {
 export function mockUsageSettings(): UsageSettings {
   return {
     providers: {},
-  };
-}
-
-/** The preview has no config files to read, so it shows the wired state a
-    fresh install lands in. */
-export function mockAgentsState(): AgentsState {
-  return {
-    enabled: true,
-    agents: [
-      { id: "claude", name: "Claude Code", installed: true, wired: true, state: "connected" },
-      { id: "codex", name: "Codex", installed: true, wired: true, state: "connected" },
-      { id: "zcode", name: "ZCode", installed: true, wired: true, state: "connected" },
-      { id: "opencode", name: "opencode", installed: true, wired: true, state: "connected" },
-      { id: "devin", name: "Devin", installed: false, wired: false, state: "limited" },
-      { id: "kimi", name: "Kimi Code", installed: false, wired: false, state: "unsupported" },
-    ],
   };
 }
 
