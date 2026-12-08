@@ -207,11 +207,6 @@ export async function agentAnswer(
   return invoke<boolean>("agent_answer", { id, result });
 }
 
-export async function frontendLog(msg: string): Promise<void> {
-  if (!isTauri) return;
-  await invoke("frontend_log", { msg });
-}
-
 /** The Settings switch. On wires every detected agent; off removes the hooks. */
 export async function setAgentsEnabled(enabled: boolean): Promise<AgentsState> {
   if (!isTauri) return { ...mockAgentsState(), enabled };

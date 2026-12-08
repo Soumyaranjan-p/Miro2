@@ -103,6 +103,13 @@ impl NotchRuntime {
         }
     }
 
+    /// Hold the expanded phase without stealing focus (agent requests).
+    pub fn set_hold(&self, active: bool) {
+        if let Ok(mut hold) = self.hold.lock() {
+            *hold = active;
+        }
+    }
+
     fn is_held(&self) -> bool {
         self.hold.lock().map(|hold| *hold).unwrap_or(false)
     }
@@ -118,7 +125,6 @@ impl NotchRuntime {
     }
 
     pub fn request(&self, phase: NotchPhase) {
-        eprintln!("[notch] runtime.request({:?})", phase);
         if let Ok(mut slot) = self.request.lock() {
             *slot = Some(phase);
         }
@@ -159,7 +165,6 @@ fn hide_from_taskbar(window: &WebviewWindow) {
             return;
         }
 
-        eprintln!("[notch] taskbar style {current:#010x} -> {next:#010x} on {hwnd:?}");
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next as isize);
         let _ = SetWindowPos(
             hwnd,
@@ -302,7 +307,6 @@ fn run(app: AppHandle) {
         // screenshot, not interacting with the notch.
         if !capture_hold {
             if let Some(phase) = runtime.take_request() {
-                eprintln!("[notch] took request: {:?} visibility={:?} tracker_phase={:?}", phase, visibility, tracker.phase());
                 // An agent request shows the notch over anything — fullscreen
                 // apps and the off-switch alike. The hold (the card being
                 // open) keeps it up; when the card closes, the blocks above
@@ -314,6 +318,7 @@ fn run(app: AppHandle) {
                     )
                 {
                     visibility = Visibility::Shown;
+                    runtime.set_hold(true);
                     tracker.force(phase, now_ms);
                     if apply_phase(&window, phase, now_ms, &mut pending_shrink).is_err() {
                         break;
@@ -322,7 +327,7 @@ fn run(app: AppHandle) {
                     let _ = window.set_always_on_top(true);
                     publish(&window, &runtime, phase);
                 } else if visibility == Visibility::Shown && phase != tracker.phase() {
-                    eprintln!("[notch] entering else-if branch");
+                    runtime.set_hold(true);
                     tracker.force(phase, now_ms);
                     if apply_phase(&window, tracker.phase(), now_ms, &mut pending_shrink).is_err() {
                         break;
@@ -357,16 +362,6 @@ fn run(app: AppHandle) {
 fn publish(window: &WebviewWindow, runtime: &NotchRuntime, phase: NotchPhase) {
     runtime.set_phase(phase);
     let _ = window.emit("notch:state", NotchState { phase });
-    eprintln!("[notch] {}", phase_label(phase));
-}
-
-fn phase_label(phase: NotchPhase) -> &'static str {
-    match phase {
-        NotchPhase::Sliver => "sliver",
-        NotchPhase::Collapsed => "collapsed",
-        NotchPhase::Expanded => "expanded",
-        NotchPhase::Hidden => "hidden (off / full-screen)",
-    }
 }
 
 fn dimensions(phase: NotchPhase) -> (f64, f64) {

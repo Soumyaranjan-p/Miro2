@@ -198,14 +198,15 @@ mod tests {
 
     #[test]
     fn parses_rfc3339_numbers_and_strings() {
+        // 2026-11-27T12:00:00Z == 1_795_780_800 seconds (verified independently).
         let value = serde_json::Value::String(String::from("2026-11-27T12:00:00Z"));
         let ms = timestamp_to_ms(&value).expect("string timestamp");
-        assert_eq!(ms, 1_792_862_400_000);
+        assert_eq!(ms, 1_795_780_800_000);
 
-        let seconds = serde_json::Value::Number(1_792_862_400u64.into());
-        assert_eq!(timestamp_to_ms(&seconds), Some(1_792_862_400_000));
+        let seconds = serde_json::Value::Number(1_795_780_800u64.into());
+        assert_eq!(timestamp_to_ms(&seconds), Some(1_795_780_800_000));
 
-        let millis = serde_json::Value::Number(1_792_862_400_123i64.into());
-        assert_eq!(timestamp_to_ms(&millis), Some(1_792_862_400_123));
+        let millis = serde_json::Value::Number(1_795_780_800_123i64.into());
+        assert_eq!(timestamp_to_ms(&millis), Some(1_795_780_800_123));
     }
 }

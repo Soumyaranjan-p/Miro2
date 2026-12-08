@@ -5,6 +5,32 @@
 use serde_json::{json, Value};
 
 pub mod claude;
+pub mod codex;
+pub mod devin;
+pub mod kimi;
+pub mod opencode;
+pub mod zcode;
+
+/// How much Miro can do with an agent at the permission level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Capability {
+    /// A native permission hook we can wire and answer.
+    Connected,
+    /// Only a project-level integration; the user must opt in per repo.
+    Limited,
+    /// The agent has no permission-level event to answer.
+    Unsupported,
+}
+
+impl Capability {
+    pub fn status(self) -> &'static str {
+        match self {
+            Self::Connected => "connected",
+            Self::Limited => "limited",
+            Self::Unsupported => "unsupported",
+        }
+    }
+}
 
 pub trait AgentAdapter {
     fn id(&self) -> &'static str;
@@ -16,11 +42,19 @@ pub trait AgentAdapter {
     /// Render a decision into this agent's stdout schema. `None` means
     /// "no decision" -> print nothing, exit 0.
     fn render(&self, decision: &Value) -> Option<String>;
+    fn capability(&self) -> Capability {
+        Capability::Connected
+    }
 }
 
 pub fn adapter_for(agent: &str) -> Option<Box<dyn AgentAdapter>> {
     match agent {
         "claude" => Some(Box::new(claude::ClaudeAdapter)),
+        "codex" => Some(Box::new(codex::CodexAdapter)),
+        "zcode" => Some(Box::new(zcode::ZcodeAdapter)),
+        "opencode" => Some(Box::new(opencode::OpencodeAdapter)),
+        "devin" => Some(Box::new(devin::DevinAdapter)),
+        "kimi" => Some(Box::new(kimi::KimiAdapter)),
         _ => None,
     }
 }
@@ -122,4 +156,109 @@ pub fn project_of(event: &Value) -> String {
 
 pub fn text<'a>(event: &'a Value, key: &str) -> &'a str {
     event.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+/// Attach the card's fixed fields (kind/agent/initials/project/tool) to a
+/// `describe()` payload.
+pub fn finish_request(mut request: Value, name: &str, initials: &str, project: &str, tool: &str) -> Value {
+    if let Some(map) = request.as_object_mut() {
+        map.insert("kind".into(), json!("perm"));
+        map.insert("agent".into(), json!(name));
+        map.insert("initials".into(), json!(initials));
+        map.insert("project".into(), json!(project));
+        map.insert("tool".into(), json!(tool));
+    }
+    request
+}
+
+#[cfg(test)]
+mod fixtures {
+    use super::*;
+
+    /// Every adapter is exercised the way the hook uses it: an event JSON in,
+    /// an agent-specific stdout JSON out. The cases live in
+    /// `tests/fixtures/agents/<id>.json` and need no real agent.
+    fn check(agent: &str) {
+        let raw = match agent {
+            "claude" => include_str!("../../../tests/fixtures/agents/claude.json"),
+            "codex" => include_str!("../../../tests/fixtures/agents/codex.json"),
+            "zcode" => include_str!("../../../tests/fixtures/agents/zcode.json"),
+            "opencode" => include_str!("../../../tests/fixtures/agents/opencode.json"),
+            "devin" => include_str!("../../../tests/fixtures/agents/devin.json"),
+            "kimi" => include_str!("../../../tests/fixtures/agents/kimi.json"),
+            _ => panic!("unknown agent"),
+        };
+        let fixture: Value = serde_json::from_str(raw).expect("fixture json");
+        let adapter = adapter_for(agent).expect("adapter");
+        assert_eq!(
+            adapter.id(),
+            agent,
+            "adapter id must match its install id"
+        );
+        let cases = fixture["cases"].as_array().expect("cases");
+        for case in cases {
+            let name = case["name"].as_str().unwrap_or("?");
+            let input = &case["input"];
+            let parsed = adapter.parse(input);
+            match case.get("parse").and_then(Value::as_str) {
+                Some("none") => {
+                    assert!(parsed.is_none(), "{agent}/{name}: expected skip, got {parsed:?}");
+                    continue;
+                }
+                _ => {}
+            }
+            let parsed = parsed.unwrap_or_else(|| panic!("{agent}/{name}: expected a parsed request"));
+            for key in ["agent", "ask", "command", "risk"] {
+                assert!(
+                    parsed.get(key).is_some(),
+                    "{agent}/{name}: parsed request missing {key}: {parsed}"
+                );
+            }
+            let decision = &case["decision"];
+            let expected = &case["output"];
+            match adapter.render(decision) {
+                Some(text) => {
+                    let actual: Value = serde_json::from_str(&text).expect("rendered json");
+                    assert_eq!(&actual, expected, "{agent}/{name}: rendered output mismatch");
+                }
+                None => assert!(
+                    expected.is_null(),
+                    "{agent}/{name}: expected output {expected}, got nothing"
+                ),
+            }
+        }
+    }
+
+    #[test]
+    fn claude_fixtures() {
+        check("claude");
+    }
+    #[test]
+    fn codex_fixtures() {
+        check("codex");
+    }
+    #[test]
+    fn zcode_fixtures() {
+        check("zcode");
+    }
+    #[test]
+    fn opencode_fixtures() {
+        check("opencode");
+    }
+    #[test]
+    fn devin_fixtures() {
+        check("devin");
+    }
+    #[test]
+    fn kimi_fixtures() {
+        check("kimi");
+    }
+
+    #[test]
+    fn capabilities_are_reported() {
+        assert_eq!(adapter_for("codex").unwrap().capability(), Capability::Connected);
+        assert_eq!(adapter_for("zcode").unwrap().capability(), Capability::Connected);
+        assert_eq!(adapter_for("devin").unwrap().capability(), Capability::Limited);
+        assert_eq!(adapter_for("kimi").unwrap().capability(), Capability::Unsupported);
+    }
 }

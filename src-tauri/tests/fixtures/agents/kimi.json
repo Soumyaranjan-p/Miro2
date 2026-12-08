@@ -1,0 +1,15 @@
+{
+  "agent": "kimi",
+  "cases": [
+    {
+      "name": "permission_request_is_observation_only",
+      "input": {
+        "hook_event_name": "PermissionRequest",
+        "tool_name": "Bash",
+        "tool_input": { "command": "npm test" },
+        "cwd": "C:/work/project"
+      },
+      "parse": "none"
+    }
+  ]
+}

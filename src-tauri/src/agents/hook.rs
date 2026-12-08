@@ -1,7 +1,6 @@
 //! `miro --hook <agent>` — the adapter each agent's own config points at.
 
 use std::io::{Read, Write};
-use std::time::Duration;
 
 use serde_json::Value;
 
@@ -13,12 +12,9 @@ use super::bridge;
 pub fn run(agent: &str) -> i32 {
     let mut raw = String::new();
     if std::io::stdin().read_to_string(&mut raw).is_err() {
-        eprintln!("[hook] stdin read err");
         return 0;
     }
-    eprintln!("[hook] raw={}", raw);
     let Ok(event) = serde_json::from_str::<Value>(&raw) else {
-        eprintln!("[hook] parse err");
         return 0;
     };
 

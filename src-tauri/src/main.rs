@@ -13,5 +13,11 @@ fn main() {
         return;
     }
 
+    // One Miro per user: a second launch hands over to the running one by
+    // simply exiting. Hooks (`--hook`) skip this and run concurrently.
+    if !miro_lib::agents::acquire_single_instance() {
+        return;
+    }
+
     miro_lib::run()
 }

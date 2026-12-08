@@ -218,6 +218,8 @@ export interface AgentStatus {
   installed: boolean;
   /** Miro's hook is in that config right now. */
   wired: boolean;
+  /** `connected` | `installed` | `notInstalled` | `limited` | `unsupported`. */
+  state: string;
 }
 
 /** Mirrors `AgentsState` in `src-tauri/src/agents/install.rs`. */

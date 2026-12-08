@@ -1,8 +1,8 @@
 //! Agent requests, end to end and inside the app.
 //!
 //! Two halves:
-//!  - `bridge`: the local HTTP/SSE server every agent's hook talks to. It ships
-//!    with Miro, so there is no `node scripts/bridge.mjs` step for a user.
+//!  - `bridge` + `pipe`: the per-user named pipe every agent's hook talks to. It
+//!    ships with Miro, so there is no `node scripts/bridge.mjs` step for a user.
 //!  - `install`: the wiring that points each installed coding agent at this
 //!    executable (`miro --hook <agent>`), so a request arrives with no setup.
 //!
@@ -13,11 +13,13 @@ pub mod hook;
 pub mod adapters;
 mod bridge;
 mod install;
+mod pipe;
 
 use serde_json::Value;
 use tauri::AppHandle;
 
 pub use install::AgentsState;
+pub use pipe::acquire_single_instance;
 
 /// Called once from the app's setup: serve the pipe, then make sure every
 /// agent we can find is pointed at it.
@@ -36,11 +38,6 @@ pub fn agent_answer(id: String, result: Value) -> bool {
     bridge::resolve(&id, bridge::to_decision(&result))
 }
 
-#[tauri::command]
-pub fn frontend_log(msg: String) {
-    eprintln!("[frontend] {}", msg);
-}
-
 /// The Settings switch: on wires every detected agent, off removes our hooks
 /// and leaves the rest of each config untouched.
 #[tauri::command]
@@ -51,8 +48,6 @@ pub fn agents_set(app: AppHandle, enabled: bool) -> AgentsState {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-
-    use super::hook;
 
     #[test]
     fn claude_permission_request_renders_allow() {

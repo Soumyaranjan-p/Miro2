@@ -1,0 +1,38 @@
+{
+  "agent": "opencode",
+  "cases": [
+    {
+      "name": "allow_bash",
+      "input": {
+        "effect": "ask",
+        "action": "bash",
+        "resources": ["npm test"],
+        "directory": "C:/work/project",
+        "sessionID": "s-1"
+      },
+      "decision": { "action": "allow" },
+      "output": { "effect": "allow" }
+    },
+    {
+      "name": "deny_destructive",
+      "input": {
+        "effect": "ask",
+        "action": "bash",
+        "resources": ["rm -rf build"],
+        "directory": "C:/work/project",
+        "sessionID": "s-2"
+      },
+      "decision": { "action": "deny" },
+      "output": { "effect": "deny", "message": "Denied in Miro" }
+    },
+    {
+      "name": "skip_when_already_allowed",
+      "input": {
+        "effect": "allow",
+        "action": "bash",
+        "resources": ["ls"]
+      },
+      "parse": "none"
+    }
+  ]
+}

@@ -2787,6 +2787,54 @@
   background: var(--i-fill);
 }
 
+/* Per-agent support list: a dot, the name, and what Miro can do with it. */
+.settings-agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+  color: var(--i-dim);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  white-space: nowrap;
+}
+
+.settings-agent::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.4;
+}
+
+.settings-agent[data-state="connected"]::before {
+  background: var(--i-accent);
+  opacity: 1;
+}
+
+.settings-agent[data-state="unsupported"] {
+  opacity: 0.55;
+}
+
+.settings-agent-state {
+  color: var(--i-text);
+  opacity: 0.7;
+}
+
 /* Agents are chips that carry their own name: filled means "on the Usage
    page", a hairline means hidden. One press target each. */
 .settings-chips {

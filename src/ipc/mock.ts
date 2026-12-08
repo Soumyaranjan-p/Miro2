@@ -86,9 +86,12 @@ export function mockAgentsState(): AgentsState {
   return {
     enabled: true,
     agents: [
-      { id: "claude", name: "Claude Code", installed: true, wired: true },
-      { id: "codex", name: "Codex", installed: true, wired: true },
-      { id: "opencode", name: "opencode", installed: true, wired: true },
+      { id: "claude", name: "Claude Code", installed: true, wired: true, state: "connected" },
+      { id: "codex", name: "Codex", installed: true, wired: true, state: "connected" },
+      { id: "zcode", name: "ZCode", installed: true, wired: true, state: "connected" },
+      { id: "opencode", name: "opencode", installed: true, wired: true, state: "connected" },
+      { id: "devin", name: "Devin", installed: false, wired: false, state: "limited" },
+      { id: "kimi", name: "Kimi Code", installed: false, wired: false, state: "unsupported" },
     ],
   };
 }

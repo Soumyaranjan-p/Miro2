@@ -10,7 +10,7 @@ import {
   setUsageSettings,
 } from "../../ipc/client";
 import { mockUsageSettings } from "../../ipc/mock";
-import type { UsageSettings } from "../../ipc/types";
+import type { AgentStatus, UsageSettings } from "../../ipc/types";
 import { ISLAND_CONFIG } from "../islandConfig";
 import { PROVIDER_NAMES } from "./UsagePage";
 
@@ -18,6 +18,15 @@ import { PROVIDER_NAMES } from "./UsagePage";
 const USAGE_PROVIDERS: Array<{ id: string; name: string }> = Object.entries(
   PROVIDER_NAMES,
 ).map(([id, name]) => ({ id, name }));
+
+/** Per-agent state string → the short label the list shows. */
+const AGENT_STATE_LABEL: Record<string, string> = {
+  connected: "Connected",
+  installed: "Ready",
+  notInstalled: "Not installed",
+  limited: "Limited",
+  unsupported: "Unsupported",
+};
 
 /** Auto-hide speeds for the collapsed → sliver sink, in ms. */
 const HIDE_SPEEDS: Array<{ label: string; ms: number }> = [
@@ -67,11 +76,15 @@ export function SettingsPage() {
   );
   const [usage, setUsage] = useState<UsageSettings>({ providers: {} });
   const [agentsOn, setAgentsOn] = useState(true);
+  const [agents, setAgents] = useState<AgentStatus[]>([]);
 
   useEffect(() => {
     let cancelled = false;
     void getAgentsState().then((loaded) => {
-      if (!cancelled) setAgentsOn(loaded.enabled);
+      if (!cancelled) {
+        setAgentsOn(loaded.enabled);
+        setAgents(loaded.agents);
+      }
     });
     return () => {
       cancelled = true;
@@ -131,7 +144,10 @@ export function SettingsPage() {
   const chooseAgents = () => {
     const next = !agentsOn;
     setAgentsOn(next);
-    void setAgentsEnabled(next).then((state) => setAgentsOn(state.enabled));
+    void setAgentsEnabled(next).then((state) => {
+      setAgentsOn(state.enabled);
+      setAgents(state.agents);
+    });
   };
 
   return (
@@ -178,6 +194,18 @@ export function SettingsPage() {
               onChange={chooseAgents}
             />
           </div>
+          {agents.length > 0 && (
+            <ul className="settings-agents" aria-label="Agent support">
+              {agents.map((agent) => (
+                <li key={agent.id} className="settings-agent" data-state={agent.state}>
+                  <span className="settings-agent-name">{agent.name}</span>
+                  <span className="settings-agent-state">
+                    {AGENT_STATE_LABEL[agent.state] ?? agent.state}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="settings-chips">
             {USAGE_PROVIDERS.map(({ id, name }) => {
               const enabled = (usage.providers[id] ?? { enabled: true }).enabled;

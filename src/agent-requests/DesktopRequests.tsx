@@ -11,7 +11,6 @@ import {
 import { useModel } from "../app/model";
 import {
   agentAnswer,
-  frontendLog,
   onAgentRequest,
   onAgentResolved,
   notchExpand,
@@ -95,9 +94,7 @@ function PipeFeed() {
   useEffect(() => {
     let unlistenReq: (() => void) | undefined;
     let unlistenRes: (() => void) | undefined;
-    void frontendLog("PipeFeed mounted").catch(() => {});
     void onAgentRequest((request) => {
-      void frontendLog("received agent:request " + request.id).catch(() => {});
       void notchExpand();
       push(request);
     }).then((fn) => {

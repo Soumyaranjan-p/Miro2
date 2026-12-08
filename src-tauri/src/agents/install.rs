@@ -5,9 +5,10 @@
 //! all of it off again. The hook command is this executable with `--hook
 //! <agent>`, so nothing depends on Node, npm, or the repo being present.
 //!
-//! Only the three agents with documented user-level config are wired here
-//! (Claude Code, Codex, opencode). Devin and Zcode keep their project-level
-//! adapters in `integrations/`.
+//! The agents with a native permission event and documented user-level config
+//! are wired here (Claude Code, Codex, ZCode, opencode). Devin is project-level
+//! only and Kimi Code's permission event is observation-only, so neither is
+//! wired; both are still listed so Settings can say so.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -32,6 +33,8 @@ pub struct AgentStatus {
     pub name: String,
     pub installed: bool,
     pub wired: bool,
+    /// `connected` | `installed` | `notInstalled` | `limited` | `unsupported`.
+    pub state: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -55,10 +58,13 @@ impl Default for AgentPrefs {
     }
 }
 
-const AGENTS: [(&str, &str); 3] = [
+const AGENTS: [(&str, &str); 6] = [
     ("claude", "Claude Code"),
     ("codex", "Codex"),
+    ("zcode", "ZCode"),
     ("opencode", "opencode"),
+    ("devin", "Devin"),
+    ("kimi", "Kimi Code"),
 ];
 
 fn home() -> Option<PathBuf> {
@@ -73,6 +79,10 @@ fn claude_settings() -> Option<PathBuf> {
 
 fn codex_hooks() -> Option<PathBuf> {
     home().map(|dir| dir.join(".codex").join("hooks.json"))
+}
+
+fn zcode_config() -> Option<PathBuf> {
+    home().map(|dir| dir.join(".zcode").join("cli").join("config.json"))
 }
 
 fn opencode_config() -> Option<PathBuf> {
@@ -154,6 +164,13 @@ fn installed(id: &str) -> bool {
                 .unwrap_or(false)
                 || on_path("opencode")
         }
+        "zcode" => {
+            zcode_config()
+                .and_then(|path| path.parent().map(Path::to_path_buf))
+                .map(|dir| dir.is_dir())
+                .unwrap_or(false)
+                || on_path("zcode")
+        }
         _ => false,
     }
 }
@@ -171,6 +188,10 @@ fn wired(id: &str) -> bool {
             .unwrap_or(false),
         "opencode" => opencode_plugin()
             .map(|path| path.is_file())
+            .unwrap_or(false),
+        "zcode" => zcode_config()
+            .and_then(|path| fs::read_to_string(path).ok())
+            .map(|text| text.contains(&needle))
             .unwrap_or(false),
         _ => false,
     }
@@ -343,8 +364,43 @@ fn wire_claude() -> Result<(), String> {
 
 fn wire_codex() -> Result<(), String> {
     let file = codex_hooks().ok_or_else(|| String::from("no home directory"))?;
+    backup_file(&file);
     let command = hook_command("codex").ok_or_else(|| String::from("no executable path"))?;
-    add_hook_entry(&file, &[], "PreToolUse", CODEX_MATCHER, &command)
+    // Migrate: Codex used to be wired to PreToolUse; PermissionRequest is the
+    // event that only fires when Codex would actually ask.
+    drop_hook_entries(&file, &[], "codex", &["PreToolUse"]);
+    add_hook_entry(&file, &[], "PermissionRequest", CODEX_MATCHER, &command)
+}
+
+fn wire_zcode() -> Result<(), String> {
+    let file = zcode_config().ok_or_else(|| String::from("no home directory"))?;
+    backup_file(&file);
+    let command = hook_command("zcode").ok_or_else(|| String::from("no executable path"))?;
+    // ZCode only runs configuration hooks when hooks.enabled is true.
+    set_zcode_enabled(&file)?;
+    drop_hook_entries(&file, &["hooks", "events"], "zcode", &["PreToolUse"]);
+    add_hook_entry(
+        &file,
+        &["hooks", "events"],
+        "PermissionRequest",
+        CODEX_MATCHER,
+        &command,
+    )
+}
+
+fn set_zcode_enabled(file: &Path) -> Result<(), String> {
+    let mut root = read_json(file);
+    let object = root
+        .as_object_mut()
+        .ok_or_else(|| String::from("bad zcode config"))?;
+    let hooks = object
+        .entry(String::from("hooks"))
+        .or_insert_with(|| json!({}));
+    let hooks = hooks
+        .as_object_mut()
+        .ok_or_else(|| String::from("bad zcode hooks"))?;
+    hooks.insert(String::from("enabled"), json!(true));
+    write_json(file, &root)
 }
 
 fn wire_opencode() -> Result<(), String> {
@@ -375,6 +431,14 @@ fn uninstall() {
     if let Some(file) = codex_hooks() {
         drop_hook_entries(&file, &[], "codex", &["PreToolUse", "PermissionRequest"]);
     }
+    if let Some(file) = zcode_config() {
+        drop_hook_entries(
+            &file,
+            &["hooks", "events"],
+            "zcode",
+            &["PreToolUse", "PermissionRequest"],
+        );
+    }
     if let Some(plugin) = opencode_plugin() {
         let _ = fs::remove_file(plugin);
     }
@@ -388,11 +452,32 @@ fn ensure() {
         let result = match id {
             "claude" => wire_claude(),
             "codex" => wire_codex(),
+            "zcode" => wire_zcode(),
             "opencode" => wire_opencode(),
             _ => Ok(()),
         };
         if let Err(error) = result {
             eprintln!("[agents] could not wire {name}: {error}");
+        }
+    }
+}
+
+fn state_of(id: &str) -> String {
+    use crate::agents::adapters::adapter_for;
+    let capability = adapter_for(id)
+        .map(|adapter| adapter.capability())
+        .unwrap_or(crate::agents::adapters::Capability::Unsupported);
+    match capability {
+        crate::agents::adapters::Capability::Unsupported => String::from("unsupported"),
+        crate::agents::adapters::Capability::Limited => String::from("limited"),
+        crate::agents::adapters::Capability::Connected => {
+            if !installed(id) {
+                String::from("notInstalled")
+            } else if wired(id) {
+                String::from("connected")
+            } else {
+                String::from("installed")
+            }
         }
     }
 }
@@ -408,6 +493,7 @@ pub fn status(app: &AppHandle) -> AgentsState {
                 name: String::from(*name),
                 installed: installed(id),
                 wired: wired(id),
+                state: state_of(id),
             })
             .collect(),
     }
@@ -421,6 +507,10 @@ fn migrate() {
     if let Some(file) = codex_hooks() {
         backup_file(&file);
         drop_hook_entries(&file, &[], "codex", &["PreToolUse"]);
+    }
+    if let Some(file) = zcode_config() {
+        backup_file(&file);
+        drop_hook_entries(&file, &["hooks", "events"], "zcode", &["PreToolUse"]);
     }
 }
 
@@ -448,8 +538,13 @@ pub fn autowire(app: &AppHandle) {
 mod tests {
     use super::*;
 
+    static SANDBOX_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// A throwaway home directory: these tests must never touch the real one.
-    fn sandbox() -> PathBuf {
+    /// Serialized via SANDBOX_LOCK because the functions under test read
+    /// USERPROFILE from the process environment (global state).
+    fn sandbox() -> (PathBuf, std::sync::MutexGuard<'static, ()>) {
+        let guard = SANDBOX_LOCK.lock().unwrap();
         let dir = std::env::temp_dir().join(format!(
             "miro-agents-test-{}",
             std::process::id()
@@ -457,14 +552,15 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join(".claude")).unwrap();
         fs::create_dir_all(dir.join(".codex")).unwrap();
+        fs::create_dir_all(dir.join(".zcode").join("cli")).unwrap();
         fs::create_dir_all(dir.join(".config").join("opencode")).unwrap();
         unsafe { std::env::set_var("USERPROFILE", &dir) };
-        dir
+        (dir, guard)
     }
 
     #[test]
     fn wiring_adds_one_hook_and_keeps_what_was_there() {
-        let home = sandbox();
+        let (home, _guard) = sandbox();
 
         // Something the user already had must survive.
         let claude = home.join(".claude").join("settings.json");
@@ -473,6 +569,7 @@ mod tests {
         wire_claude().unwrap();
         wire_claude().unwrap(); // idempotent: a second launch adds nothing
         wire_codex().unwrap();
+        wire_zcode().unwrap();
         wire_opencode().unwrap();
 
         let claude_text = fs::read_to_string(&claude).unwrap();
@@ -482,6 +579,14 @@ mod tests {
 
         let codex_text = fs::read_to_string(home.join(".codex").join("hooks.json")).unwrap();
         assert!(codex_text.contains("--hook codex"), "{codex_text}");
+        assert!(codex_text.contains("PermissionRequest"), "{codex_text}");
+
+        let zcode_text = fs::read_to_string(
+            home.join(".zcode").join("cli").join("config.json"),
+        )
+        .unwrap();
+        assert!(zcode_text.contains("--hook zcode"), "{zcode_text}");
+        assert!(zcode_text.contains("\"enabled\": true"), "{zcode_text}");
 
         let plugin = home
             .join(".config")
@@ -502,14 +607,14 @@ mod tests {
         let after = fs::read_to_string(&claude).unwrap();
         assert!(!after.contains("--hook claude"), "{after}");
         assert!(after.contains("Bash(ls:*)"));
-        assert!(!wired("claude") && !wired("codex") && !wired("opencode"));
+        assert!(!wired("claude") && !wired("codex") && !wired("opencode") && !wired("zcode"));
 
         let _ = fs::remove_dir_all(home);
     }
 
     #[test]
     fn an_existing_permission_block_is_not_overwritten() {
-        let home = sandbox();
+        let (home, _guard) = sandbox();
         let config = home
             .join(".config")
             .join("opencode")
@@ -520,6 +625,35 @@ mod tests {
 
         let text = fs::read_to_string(&config).unwrap();
         assert!(text.contains("\"allow\""), "{text}");
+        let _ = fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn migration_removes_old_pretooluse_and_backs_up() {
+        let (home, _guard) = sandbox();
+        let claude = home.join(".claude").join("settings.json");
+        // Old Miro PreToolUse entry + an unrelated user hook.
+        let old = r#"{"hooks":{"PreToolUse":[{"matcher":"","hooks":[{"type":"command","command":"miro --hook claude","timeout":310}]},{"matcher":"","hooks":[{"type":"command","command":"echo user-hook","timeout":10}]}]}}"#;
+        fs::write(&claude, old).unwrap();
+
+        migrate();
+
+        // Backup created.
+        let backup = home.join(".claude").join("settings.json.miro-backup");
+        assert!(backup.exists(), "backup should be created");
+
+        let text = fs::read_to_string(&claude).unwrap();
+        // Miro's old PreToolUse entry removed.
+        assert!(!text.contains("miro --hook claude"), "old PreToolUse removed: {text}");
+        // Unrelated user hook survives.
+        assert!(text.contains("echo user-hook"), "user hook survives: {text}");
+
+        // Running again changes nothing (idempotent).
+        let before = text.clone();
+        migrate();
+        let after = fs::read_to_string(&claude).unwrap();
+        assert_eq!(before, after, "migrate is idempotent");
+
         let _ = fs::remove_dir_all(home);
     }
 }
