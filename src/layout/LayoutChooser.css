@@ -1,224 +1,312 @@
-/* Choose Your Layout — standalone screen.
-   Colors match the design artifact's tokens (black bg, charcoal surfaces). */
+/*
+ * Layout picker — app shelf on top, eight data-driven layout thumbnails below.
+ *
+ * Sizing rules from the bug that clipped the old panel:
+ * - the panel and every parent use fit-content / auto, never a fixed size;
+ * - no overflow: hidden anywhere;
+ * - the grid is repeat(4, 80px) with a 10px gap, so all eight thumbnails show
+ *   at once without scrolling.
+ */
 
 .lc-root {
-  min-height: 100vh;
-  width: 100%;
-  background: #000000;
-  color: #e0e0e0;
+  width: fit-content;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--i-text, #fff);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.lc-panel {
+  width: fit-content;
+  height: auto;
+  padding: 14px;
+  background: #0a0a0b;
+  border: 1px solid rgb(255 255 255 / 0.09);
+  border-radius: 18px;
+  box-shadow: 0 20px 55px rgb(0 0 0 / 0.65);
+}
+
+/* ── shelf ───────────────────────────────────────────────────── */
+
+.lc-shelf {
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 48px 64px;
-  font-family: var(--font-sans, "SF Pro Display", "SF Pro Text", "SF Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif);
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
+  gap: 10px;
+  min-height: 54px;
+  margin-bottom: 12px;
 }
 
-.lc-sections {
+.lc-app {
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: #1c1c1e;
+  border: 1.5px solid rgb(255 255 255 / 0.06);
+  border-radius: 13px;
+  cursor: grab;
+  transition:
+    border-color 130ms var(--ease-out-quint, ease-out),
+    background 130ms var(--ease-out-quint, ease-out),
+    transform 130ms var(--ease-out-quint, ease-out);
+}
+
+.lc-app:hover {
+  background: #232327;
+  border-color: rgb(255 255 255 / 0.14);
+  transform: translateY(-1px);
+}
+
+.lc-app:active {
+  cursor: grabbing;
+  transform: scale(0.96);
+}
+
+.lc-app[data-selected] {
+  border-color: #4c9aff;
+  box-shadow: 0 0 0 2px rgb(76 154 255 / 0.45);
+}
+
+.lc-app-glyph {
+  font-family: var(--font-sans);
+  font-size: 22px;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.lc-empty {
+  margin: 0;
+  padding: 0 4px;
+  font-size: 11px;
+  color: #8e8e93;
+}
+
+/* ── heading ─────────────────────────────────────────────────── */
+
+.lc-head {
   display: flex;
-  gap: 64px;
-  width: 100%;
-  max-width: 1280px;
-  align-items: flex-start;
-}
-
-.lc-col {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.lc-col--left {
-  width: 360px;
-  flex-shrink: 0;
-}
-
-.lc-col--right {
-  flex: 1;
-  min-width: 0;
+  align-items: center;
+  margin-bottom: 8px;
 }
 
 .lc-title {
-  font-size: 11px;
+  margin: 0;
+  font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.08em;
-  color: #b0b0b0;
-  margin: 0 0 4px;
   text-transform: uppercase;
+  color: #8e8e93;
 }
 
-.lc-emoji-title {
-  font-size: 40px;
-  line-height: 1;
-  margin: 0 0 24px;
-  letter-spacing: 0.04em;
-}
+/* ── grid + restore ──────────────────────────────────────────── */
 
-/* Option cards */
-.lc-opts {
+.lc-body {
   display: flex;
-  flex-direction: column;
+  align-items: flex-start;
   gap: 12px;
 }
 
-.lc-opt {
-  background: #1e1e1e;
-  border: 1px solid #555555;
-  border-radius: 12px;
-  padding: 12px;
-  height: 64px;
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-  transition: border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
-}
-
-.lc-opt:hover {
-  border-color: #6a6a6a;
-}
-
-.lc-opt:active {
-  transform: scale(0.97);
-}
-
-.lc-opt[data-selected="true"] {
-  border-color: #4a7fd6;
-  box-shadow: 0 0 0 1px #4a7fd6 inset;
-}
-
-.lc-opt:focus-visible {
-  outline: 2px solid rgba(74, 127, 214, 0.9);
-  outline-offset: 2px;
-}
-
-.lc-bar {
-  width: 100%;
-  height: 32px;
-  background: #1e1e1e;
-  border-radius: 6px;
-  display: flex;
-  overflow: hidden;
-}
-
-.lc-slot {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  background: #2a2a2a;
-  transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.lc-slot--blue {
-  background: #4a7fd6;
-}
-
-.lc-slot--blue .lc-term-icon {
-  color: #ffffff;
-}
-
-.lc-slot .lc-term-icon {
-  color: #e0e0e0;
-  opacity: 0.7;
-}
-
-/* grid-based bar (option 3) */
-.lc-bar--grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-}
-
-/* Thumbnails */
 .lc-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
+  grid-template-columns: repeat(4, 80px);
+  gap: 10px;
 }
 
 .lc-thumb {
-  background: #1e1e1e;
-  border: 1px solid #555555;
-  border-radius: 12px;
-  padding: 8px;
-  width: 100%;
-  aspect-ratio: 200 / 120;
+  width: 80px;
+  height: 52px;
+  padding: 5px;
+  background: #141416;
+  border: 1px solid rgb(255 255 255 / 0.07);
+  border-radius: 9px;
   cursor: pointer;
-  display: flex;
-  transition: border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
+  transition:
+    border-color 130ms var(--ease-out-quint, ease-out),
+    background 130ms var(--ease-out-quint, ease-out),
+    transform 130ms var(--ease-out-quint, ease-out);
 }
 
 .lc-thumb:hover {
-  border-color: #6a6a6a;
+  background: #1a1a1e;
+  border-color: rgb(76 154 255 / 0.55);
 }
 
 .lc-thumb:active {
   transform: scale(0.97);
 }
 
-.lc-thumb[data-selected="true"] {
-  border-color: #4a7fd6;
-  border-width: 2px;
-  box-shadow: 0 0 0 1px rgba(74, 127, 214, 0.35);
+.lc-thumb[data-active] {
+  border-color: #4c9aff;
+  box-shadow: inset 0 0 0 1px #4c9aff;
 }
 
-.lc-thumb:focus-visible {
-  outline: 2px solid rgba(74, 127, 214, 0.9);
-  outline-offset: 2px;
+.lc-canvas {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
-.lc-thumb-inner {
-  flex: 1;
-  background: #3a3a3a;
-  border-radius: 6px;
-  overflow: hidden;
-  display: flex;
-  padding: 0;
-  gap: 2px;
-}
-
-.lc-pane {
-  flex: 1;
-  background: #2a2a2a;
-  border-radius: 4px;
+.lc-cell {
+  position: absolute;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 0;
+  padding: 1.5px;
+  background: #3a3a3f;
+  background-clip: content-box;
+  border-radius: 5px;
+}
+
+.lc-cell-glyph {
+  font-size: 9px;
+  line-height: 1;
+  opacity: 0.92;
+  transform: translateZ(0);
+}
+
+.lc-restore {
+  height: 32px;
+  padding: 0 12px;
+  background: #1c1c1e;
+  border: 1px solid rgb(255 255 255 / 0.1);
+  border-radius: 10px;
+  color: #f2f2f7;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 130ms var(--ease-out-quint, ease-out),
+    border-color 130ms var(--ease-out-quint, ease-out);
+}
+
+.lc-restore:hover {
+  background: #232327;
+  border-color: rgb(255 255 255 / 0.2);
+}
+
+.lc-restore:active {
+  background: #2a2a2f;
+}
+
+/* ── status ─────────────────────────────────────────────────── */
+
+.lc-status {
+  max-width: 350px;
+  margin: 10px 0 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #a1a1a6;
+}
+
+.lc-status[data-tone="ok"] {
+  color: #30d158;
+}
+
+.lc-status[data-tone="warn"] {
+  color: #ff9f0a;
+}
+
+.lc-status[data-tone="error"] {
+  color: #ff8f85;
+}
+
+.lc-app:focus-visible,
+.lc-thumb:focus-visible,
+.lc-restore:focus-visible {
+  outline: 2px solid rgb(76 154 255 / 0.9);
+  outline-offset: 2px;
+}
+
+/* ── embedded in the notch page ──────────────────────────────────
+ * The notch already paints the black shell and owns the page height, so the
+ * panel drops its own card chrome and packs the same eight thumbnails into
+ * the 420×190 expanded island: no clipping, no scroll. */
+
+.lc-embed {
+  width: 100%;
+  height: 100%;
   min-height: 0;
 }
 
-.lc-pane .lc-term-icon {
-  color: #e0e0e0;
-  opacity: 0.85;
+.lc-embed .lc-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
-/* reduced motion */
+.lc-embed .lc-shelf {
+  flex: none;
+  min-height: 34px;
+  height: 34px;
+  gap: 8px;
+  margin: 0;
+}
+
+.lc-embed .lc-app {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+
+.lc-embed .lc-app-glyph {
+  font-size: 15px;
+}
+
+.lc-embed .lc-head {
+  display: none;
+}
+
+.lc-embed .lc-body {
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.lc-embed .lc-grid {
+  grid-template-columns: repeat(4, 68px);
+  gap: 8px;
+}
+
+.lc-embed .lc-thumb {
+  width: 68px;
+  height: 46px;
+}
+
+.lc-embed .lc-restore {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 11px;
+}
+
+.lc-embed .lc-status {
+  flex: none;
+  max-width: 100%;
+  margin: 6px 0 0;
+  font-size: 10px;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .lc-opt,
+  .lc-app,
   .lc-thumb,
-  .lc-slot {
-    transition: none !important;
-    transform: none !important;
+  .lc-restore {
+    transition: none;
   }
-}
 
-/* responsive: stack columns on narrow screens */
-@media (max-width: 900px) {
-  .lc-sections {
-    flex-direction: column;
-    gap: 32px;
-  }
-  .lc-col--left {
-    width: 100%;
-  }
-  .lc-grid {
-    grid-template-columns: repeat(2, 1fr);
+  .lc-app:hover {
+    transform: none;
   }
 }

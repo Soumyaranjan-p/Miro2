@@ -13,6 +13,8 @@ mod media;
 mod power;
 mod state;
 mod system;
+mod tiling;
+mod windows;
 mod usage;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -55,6 +57,12 @@ pub fn run() {
             ipc::commands::shelf_open,
             ipc::commands::usage_settings_get,
             ipc::commands::usage_settings_set,
+            ipc::commands::layout_apply,
+            ipc::commands::layout_apply_debug,
+            ipc::commands::layout_restore,
+            ipc::commands::windows_list,
+            ipc::commands::window_focus,
+            ipc::commands::window_raise,
         ])
         .setup(|app| {
             // Persisted state first: the focus thread presets its timer from
@@ -92,10 +100,14 @@ pub fn run() {
             power::spawn(app.handle().clone());
             bluetooth::spawn(app.handle().clone());
 
-            // Ctrl+Alt+N — the escape hatch: fully hide or bring back the
-            // notch, whatever state the machine is in.
-            app.global_shortcut().on_shortcut(
-                "ctrl+alt+shift+n".parse::<Shortcut>()?,
+            // Ctrl+Alt+Shift+N — the escape hatch: fully hide or bring back the
+            // notch, whatever state the machine is in. A stale copy of Miro, or
+            // another app, can already hold the shortcut. The hotkey is only a
+            // fallback control, so a failed registration must not stop the app
+            // from starting.
+            let shortcut = "ctrl+alt+shift+n".parse::<Shortcut>()?;
+            if let Err(err) = app.global_shortcut().on_shortcut(
+                shortcut,
                 |app, _shortcut, event| {
                     if event.state() == ShortcutState::Pressed {
                         let runtime = app.state::<app::notch::NotchRuntime>();
@@ -106,7 +118,9 @@ pub fn run() {
                         );
                     }
                 },
-            )?;
+            ) {
+                eprintln!("[hotkey] ctrl+alt+shift+n not registered: {err}");
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

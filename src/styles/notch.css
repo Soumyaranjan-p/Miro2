@@ -2139,6 +2139,16 @@
    zones get the full 190px, a hairline divides them, and nothing paints a card
    of its own — one surface, as everywhere else in the notch. */
 
+/* Layouts keeps the header out: the eight thumbnails and the app shelf need
+   the island's whole 190px, and the tab rail already names the page. */
+.notch-root .island-expanded[data-page="shelf"] .island-header {
+  display: none;
+}
+
+.notch-root .island-expanded[data-page="shelf"] .island-page {
+  padding: 6px 12px 0;
+}
+
 .notch-root .island-expanded[data-page="widgets"] .island-header {
   display: none;
 }

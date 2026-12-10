@@ -12,13 +12,12 @@ import type { UsageSettings } from "../../ipc/types";
 import { ISLAND_CONFIG } from "../islandConfig";
 import { PROVIDER_NAMES } from "./UsagePage";
 
-/** Same names, same order as the Usage page: a chip is that page's agent. */
-const USAGE_PROVIDERS: Array<{ id: string; name: string }> = Object.entries(
-  PROVIDER_NAMES,
-).map(([id, name]) => ({ id, name }));
+const USAGE_PROVIDERS = Object.entries(PROVIDER_NAMES).map(([id, name]) => ({
+  id,
+  name,
+}));
 
-/** Auto-hide speeds for the collapsed → sliver sink, in ms. */
-const HIDE_SPEEDS: Array<{ label: string; ms: number }> = [
+const HIDE_SPEEDS = [
   { label: "Fast", ms: 300 },
   { label: "Normal", ms: ISLAND_CONFIG.hideDelay },
   { label: "Slow", ms: 1500 },
@@ -45,18 +44,6 @@ function Switch({
   );
 }
 
-/** Settings, in the notch, and only what changes something. Miro is dark-only —
- * there is no theme row, and no row here is a placeholder: the notch's session
- * prefs reach the Rust side through `notch_prefs_set`, and the AI usage chips
- * write through `setUsageSettings`. The Ctrl+Alt+N escape hatch is registered
- * in Rust, so it is a footnote under the columns rather than a row that looks
- * like a setting.
- *
- * Two groups, one 24px row height. Auto-hide is the same white-slot segmented
- * track the timer uses for lengths; usage is a row of name chips — one press
- * target per agent, filled when it shows on the Usage page, hairline when it
- * does not, instead of a switch per agent with a stray initial beside it.
- */
 export function SettingsPage() {
   const [hideOnFullscreen, setHideOnFullscreen] = useState(true);
   const [autoHideDelayMs, setAutoHideDelayMs] = useState<number>(
@@ -147,8 +134,7 @@ export function SettingsPage() {
         <div className="settings-chips">
           <span className="settings-chips-label">Usage</span>
           {USAGE_PROVIDERS.map(({ id, name }) => {
-            const enabled = (usage.providers[id] ?? { enabled: true })
-              .enabled;
+            const enabled = (usage.providers[id] ?? { enabled: true }).enabled;
             return (
               <button
                 key={id}

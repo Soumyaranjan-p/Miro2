@@ -16,6 +16,7 @@ import {
   Link2,
   MemoryStick,
   Music2,
+  PanelsTopLeft,
   Pause,
   Pencil,
   Play,
@@ -52,6 +53,7 @@ export const UsageIcon = miroIcon(Gauge);
 export const FocusIcon = miroIcon(Timer);
 export const WaterIcon = miroIcon(Droplet);
 export const ShelfIcon = miroIcon(FolderOpen);
+export const LayoutsIcon = miroIcon(PanelsTopLeft);
 export const TodoIcon = miroIcon(ListTodo);
 export const SystemIcon = miroIcon(Cpu);
 export const SettingsIcon = miroIcon(Settings2);

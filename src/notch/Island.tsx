@@ -20,13 +20,13 @@ import type { MediaState, PageId } from "../ipc/types";
 import {
   CaptionsIcon,
   FocusIcon,
+  LayoutsIcon,
   MusicIcon,
   NextIcon,
   PauseIcon,
   PlayIcon,
   PreviousIcon,
   SettingsIcon,
-  ShelfIcon,
   SystemIcon,
   TodoIcon,
   UsageIcon,
@@ -39,7 +39,7 @@ import {
 import { FocusPage } from "./pages/FocusPage";
 import { LyricsPage } from "./pages/LyricsPage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { ShelfPage } from "./pages/ShelfPage";
+import { LayoutChooser } from "../layout/LayoutChooser";
 import { SystemPage } from "./pages/SystemPage";
 import { TodoPage } from "./pages/TodoPage";
 import { UsagePage } from "./pages/UsagePage";
@@ -68,7 +68,7 @@ const PAGE_ICONS: Record<PageId, ComponentType<LucideProps>> = {
   usage: UsageIcon,
   focus: FocusIcon,
   water: WaterIcon,
-  shelf: ShelfIcon,
+  shelf: LayoutsIcon,
   todo: TodoIcon,
   system: SystemIcon,
   settings: SettingsIcon,
@@ -95,7 +95,7 @@ function IslandPageView({
     case "water":
       return <WaterPage />;
     case "shelf":
-      return <ShelfPage />;
+      return <LayoutChooser embed />;
     case "todo":
       return <TodoPage />;
     case "system":

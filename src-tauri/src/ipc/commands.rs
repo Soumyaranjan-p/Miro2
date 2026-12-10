@@ -465,6 +465,67 @@ pub fn shelf_open(path: String, reveal: bool) -> Result<(), String> {
     Ok(())
 }
 
+/* ── layouts ── */
+
+/// Move the open windows into the picked layout: panes per row, top to bottom.
+/// Returns what happened — panes asked for, windows found, windows moved — so
+/// the picker can show a count or a reason instead of failing silently.
+#[tauri::command]
+pub fn layout_apply(layout: Vec<crate::tiling::NormRect>, gap: Option<i32>) -> Result<crate::tiling::Applied, String> {
+    crate::tiling::apply(&layout, gap)
+}
+
+/// Debug variant of `layout_apply`: also returns each window's target rect and
+/// its actual rect after placement, so the user can see which apps refuse to
+/// resize. Logs the same data to stderr.
+#[derive(serde::Serialize)]
+pub struct LayoutApplyDebugOutcome {
+    pub panes: usize,
+    pub found: usize,
+    pub moved: usize,
+    pub placements: Vec<crate::tiling::PlacementDebug>,
+}
+
+#[tauri::command]
+pub fn layout_apply_debug(
+    layout: Vec<crate::tiling::NormRect>,
+    gap: Option<i32>,
+) -> Result<LayoutApplyDebugOutcome, String> {
+    let (applied, placements) = crate::tiling::apply_debug(&layout, gap)?;
+    Ok(LayoutApplyDebugOutcome {
+        panes: applied.panes,
+        found: applied.found,
+        moved: applied.moved,
+        placements,
+    })
+}
+
+#[tauri::command]
+pub fn layout_restore() -> Result<usize, String> {
+    crate::tiling::restore()
+}
+
+/* ── open windows (picker shelf) ── */
+
+/// The open windows, in z-order, for the layout picker's app shelf. This is a
+/// read-only view; the tiling engine keeps its own enumeration.
+#[tauri::command]
+pub fn windows_list() -> Vec<crate::windows::WindowInfo> {
+    crate::windows::list()
+}
+
+/// Click a shelf tile: bring that window to the front.
+#[tauri::command]
+pub fn window_focus(hwnd: i64) -> Result<(), String> {
+    crate::windows::focus(hwnd)
+}
+
+/// Reorder the shelf: raise a window without stealing focus.
+#[tauri::command]
+pub fn window_raise(hwnd: i64) {
+    crate::windows::raise(hwnd);
+}
+
 /* ── usage ── */
 
 #[tauri::command]

@@ -256,6 +256,88 @@ export async function notchCardHeight(height: number | null): Promise<void> {
   }
 }
 
+/* ── board layouts ── */
+
+/** What a layout did: panes asked for, windows found, windows moved. */
+export type LayoutApplyOutcome = {
+  panes: number;
+  found: number;
+  moved: number;
+};
+
+export type LayoutPlacementDebug = {
+  index: number;
+  hwnd: number;
+  title: string;
+  target: { left: number; top: number; right: number; bottom: number };
+  actual: { left: number; top: number; right: number; bottom: number };
+  resized: boolean;
+};
+
+export type LayoutApplyDebugOutcome = LayoutApplyOutcome & {
+  placements: LayoutPlacementDebug[];
+};
+
+/**
+ * Hand the picked layout to the Rust side: the number (1–8) and its row
+ * structure. `layout_apply` on the Rust side. The outcome comes back so the
+ * picker can report it; a real failure throws, so nothing fails in silence.
+ */
+export async function applyLayout(
+  layout: { x: number; y: number; w: number; h: number }[],
+  gap: number = 8,
+): Promise<LayoutApplyOutcome> {
+  if (!isTauri) {
+    throw new Error("Layouts work only in the Miro app.");
+  }
+  return invoke<LayoutApplyOutcome>("layout_apply", { layout, gap });
+}
+
+/** Debug variant: also returns each window's target and actual rect. */
+export async function applyLayoutDebug(
+  layout: { x: number; y: number; w: number; h: number }[],
+  gap: number = 8,
+): Promise<LayoutApplyDebugOutcome> {
+  if (!isTauri) {
+    throw new Error("Layouts work only in the Miro app.");
+  }
+  return invoke<LayoutApplyDebugOutcome>("layout_apply_debug", { layout, gap });
+}
+
+/** Restore windows to their pre-tiling state. */
+export async function restoreLayout(): Promise<number> {
+  if (!isTauri) return 0;
+  return invoke<number>("layout_restore");
+}
+
+/* ── open windows (layout picker shelf) ── */
+
+/** One open window, in the z-order the tiling engine sees. */
+export type OpenWindow = {
+  hwnd: number;
+  title: string;
+  process: string;
+  minimized: boolean;
+};
+
+/** List the open windows for the shelf. Empty outside the app. */
+export async function listWindows(): Promise<OpenWindow[]> {
+  if (!isTauri) return [];
+  return invoke<OpenWindow[]>("windows_list");
+}
+
+/** Bring one shelf window to the front. */
+export async function focusWindow(hwnd: number): Promise<void> {
+  if (!isTauri) return;
+  await invoke("window_focus", { hwnd });
+}
+
+/** Raise one window without taking focus, so shelf order stays the slot order. */
+export async function raiseWindow(hwnd: number): Promise<void> {
+  if (!isTauri) return;
+  await invoke("window_raise", { hwnd });
+}
+
 /* ── master volume ── */
 
 export async function setVolume(percent: number): Promise<void> {

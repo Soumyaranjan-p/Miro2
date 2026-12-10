@@ -1,265 +1,358 @@
-import { useState } from "react";
-import { Terminal } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { LogicalSize } from "@tauri-apps/api/dpi";
 
+import {
+  GAP,
+  LAYOUTS,
+  layoutById,
+  type Layout,
+} from "./layouts";
+import {
+  applyLayout,
+  focusWindow,
+  isTauri,
+  listWindows,
+  raiseWindow,
+  restoreLayout,
+  type OpenWindow,
+} from "../ipc/client";
 import "./LayoutChooser.css";
 
-type OptionId = "opt1" | "opt2" | "opt3" | "opt4";
-type LayoutId = "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h";
+/** Last-used layout id, kept across panel opens. */
+const STORAGE_KEY = "miro.layout.last";
 
-const TERM = <Terminal size={12} className="lc-term-icon" strokeWidth={1.8} />;
-const TERM_LG = <Terminal size={16} className="lc-term-icon" strokeWidth={1.8} />;
+type Status = { tone: "ok" | "warn" | "error" | "busy"; text: string };
 
-function Pane({ children }: { children?: React.ReactNode }) {
-  return <div className="lc-pane">{children ?? TERM_LG}</div>;
+/** Emoji stand-ins for a window icon. The real .exe icon is not exposed by the
+ * webview, so each known app gets a recognisable glyph and everything else
+ * gets the app's own initial. */
+const GLYPHS: [RegExp, string][] = [
+  [/chrome|msedge|firefox|brave|opera|vivaldi/, "🌐"],
+  [/code|devenv|webstorm|idea|sublime|notepad/, "📝"],
+  [/terminal|powershell|cmd|windowsterminal|\bwt\b/, "＞_"],
+  [/vlc|mpv|wmplayer|spotify|music/, "🎵"],
+  [/explorer/, "📁"],
+  [/discord|slack|telegram|whatsapp/, "💬"],
+  [/figma|photoshop|illustrator|paint|gimp/, "🎨"],
+  [/steam|game/, "🎮"],
+];
+
+function appName(window: OpenWindow): string {
+  return window.process.replace(/\.exe$/i, "") || "App";
 }
 
-function OptionCard({
-  id,
-  selected,
-  onSelect,
-  children,
-}: {
-  id: OptionId;
-  selected: boolean;
-  onSelect: (id: OptionId) => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      className="lc-opt"
-      data-selected={selected ? "true" : undefined}
-      aria-pressed={selected}
-      aria-label={`Layout option ${id}`}
-      onClick={() => onSelect(id)}
-    >
-      {children}
-    </button>
+function appGlyph(window: OpenWindow): string {
+  const process = window.process.toLowerCase();
+  for (const [pattern, glyph] of GLYPHS) {
+    if (pattern.test(process)) return glyph;
+  }
+  const initial = appName(window).charAt(0).toUpperCase();
+  return initial || "▣";
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** `embed` fits the panel inside an existing surface (the notch page) instead
+ * of sizing the native window to it. */
+export function LayoutChooser({ embed = false }: { embed?: boolean }) {
+  const [windows, setWindows] = useState<OpenWindow[]>([]);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [lastApplied, setLastApplied] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const [status, setStatus] = useState<Status | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  const windowsRef = useRef<OpenWindow[]>([]);
+  windowsRef.current = windows;
+  const lastAppliedRef = useRef<string | null>(lastApplied);
+  lastAppliedRef.current = lastApplied;
+  const dragFrom = useRef<number | null>(null);
+  const dragging = useRef(false);
+
+  /** Keep the shelf order; add new windows at the end and drop closed ones. */
+  const refresh = useCallback(async () => {
+    if (dragging.current) return;
+    try {
+      const list = await listWindows();
+      setWindows((previous) => {
+        const byHwnd = new Map(list.map((item) => [item.hwnd, item]));
+        const kept = previous
+          .filter((item) => byHwnd.has(item.hwnd))
+          .map((item) => byHwnd.get(item.hwnd) as OpenWindow);
+        const keptIds = new Set(kept.map((item) => item.hwnd));
+        const added = list.filter((item) => !keptIds.has(item.hwnd));
+        return [...kept, ...added].slice(0, 4);
+      });
+      setLoadError(null);
+    } catch (error) {
+      setLoadError(errorText(error));
+    }
+  }, []);
+
+  // Refresh when the panel opens, then every 2 seconds while it stays open.
+  useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 2000);
+    const onFocus = () => void refresh();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [refresh]);
+
+  // A window that closed must not stay selected.
+  useEffect(() => {
+    if (selected !== null && !windows.some((item) => item.hwnd === selected)) {
+      setSelected(null);
+    }
+  }, [windows, selected]);
+
+  // The panel must never be clipped by the window it lives in: measure it and
+  // ask the native window to be that size.
+  useEffect(() => {
+    if (!isTauri || embed) return;
+    const panel = rootRef.current;
+    if (!panel) return;
+
+    let frame = 0;
+    let lastSize = "";
+
+    const fit = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const rect = panel.getBoundingClientRect();
+        const width = Math.ceil(rect.width) + 2;
+        const height = Math.ceil(rect.height) + 2;
+        const key = `${width}x${height}`;
+        if (key === lastSize) return;
+        lastSize = key;
+        void getCurrentWindow()
+          .setSize(new LogicalSize(width, height))
+          .catch(() => {});
+      });
+    };
+
+    const observer = new ResizeObserver(fit);
+    observer.observe(panel);
+    fit();
+    void document.fonts.ready.then(fit);
+
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [embed]);
+
+  const apply = useCallback(async (layout: Layout, order: OpenWindow[]) => {
+    setStatus({ tone: "busy", text: "Moving windows…" });
+    setLastApplied(layout.id);
+    try {
+      localStorage.setItem(STORAGE_KEY, layout.id);
+    } catch {
+      // Storage can be unavailable; the highlight still works this session.
+    }
+
+    try {
+      // The backend tiles in z-order. Raise the shelf from the last slot to
+      // the first, so tile one becomes the front window and takes pane one.
+      for (const item of [...order].reverse()) {
+        await raiseWindow(item.hwnd);
+      }
+
+      const outcome = await applyLayout(
+        layout.rects.map((rect) => ({ ...rect })),
+        GAP,
+      );
+      const expected = Math.min(layout.rects.length, order.length);
+
+      if (outcome.moved === 0) {
+        setStatus({
+          tone: "error",
+          text:
+            outcome.found === 0
+              ? "No windows found to tile."
+              : "No windows could be moved.",
+        });
+        return;
+      }
+
+      if (outcome.moved < expected) {
+        const missing = order
+          .slice(outcome.moved, expected)
+          .map((item) => appName(item));
+        setStatus({
+          tone: "warn",
+          text: `${missing.join(", ")}: could not be placed.`,
+        });
+        return;
+      }
+
+      setStatus({
+        tone: "ok",
+        text: `${outcome.moved} window${outcome.moved === 1 ? "" : "s"} tiled.`,
+      });
+    } catch (error) {
+      setStatus({ tone: "error", text: errorText(error) });
+    }
+  }, []);
+
+  const selectWindow = useCallback(async (item: OpenWindow) => {
+    setSelected(item.hwnd);
+    try {
+      await focusWindow(item.hwnd);
+    } catch (error) {
+      setStatus({
+        tone: "error",
+        text: `${appName(item)}: ${errorText(error)}`,
+      });
+    }
+  }, []);
+
+  const moveTile = useCallback(
+    (from: number, to: number) => {
+      if (from === to) return;
+      const current = windowsRef.current;
+      if (from < 0 || from >= current.length || to < 0 || to >= current.length) {
+        return;
+      }
+      const next = [...current];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      setWindows(next);
+
+      const layout = layoutById(lastAppliedRef.current);
+      if (layout) void apply(layout, next);
+    },
+    [apply],
   );
-}
 
-function Thumb({
-  id,
-  selected,
-  onSelect,
-  children,
-}: {
-  id: LayoutId;
-  selected: boolean;
-  onSelect: (id: LayoutId) => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      className="lc-thumb"
-      data-selected={selected ? "true" : undefined}
-      aria-pressed={selected}
-      aria-label={`Layout ${id}`}
-      onClick={() => onSelect(id)}
-    >
-      <div className="lc-thumb-inner">{children}</div>
-    </button>
-  );
-}
-
-// --- Option bars ---
-
-function Bar1() {
-  return (
-    <div className="lc-bar">
-      <div className="lc-slot lc-slot--blue" style={{ flex: 1 }}>{TERM}</div>
-      <div className="lc-slot" style={{ flex: 1 }} />
-      <div className="lc-slot" style={{ flex: 1 }} />
-    </div>
-  );
-}
-
-function Bar2() {
-  return (
-    <div className="lc-bar">
-      <div className="lc-slot lc-slot--blue" style={{ flex: 1 }}>{TERM}</div>
-      <div className="lc-slot" style={{ flex: 1 }} />
-    </div>
-  );
-}
-
-function Bar3() {
-  return (
-    <div className="lc-bar lc-bar--grid">
-      <div className="lc-slot lc-slot--blue" style={{ gridColumn: "span 2" }}>{TERM}</div>
-      <div className="lc-slot" />
-    </div>
-  );
-}
-
-function Bar4() {
-  return (
-    <div className="lc-bar">
-      <div className="lc-slot lc-slot--blue" style={{ flex: 1, borderRadius: 6 }}>{TERM}</div>
-    </div>
-  );
-}
-
-const OPTION_BARS = {
-  opt1: Bar1,
-  opt2: Bar2,
-  opt3: Bar3,
-  opt4: Bar4,
-};
-
-// --- Thumbnail inners ---
-
-function Row({ children }: { children: React.ReactNode }) {
-  return (
-    <div style={{ flex: 1, display: "flex", gap: 2, background: "#3a3a3a", borderRadius: 6, overflow: "hidden" }}>
-      {children}
-    </div>
-  );
-}
-
-const ThumbA = () => (
-  <Row>
-    <Pane>{TERM_LG}</Pane>
-  </Row>
-);
-const ThumbB = () => (
-  <Row>
-    <Pane>{TERM_LG}</Pane>
-    <Pane>{TERM_LG}</Pane>
-  </Row>
-);
-const ThumbC = () => (
-  <Row>
-    <Pane>{TERM_LG}</Pane>
-    <Pane>{TERM_LG}</Pane>
-    <Pane>{TERM_LG}</Pane>
-  </Row>
-);
-const ThumbD = () => (
-  <Row>
-    <Pane>{TERM_LG}</Pane>
-    <Pane>{TERM_LG}</Pane>
-    <Pane>{TERM_LG}</Pane>
-    <Pane>{TERM_LG}</Pane>
-  </Row>
-);
-const ThumbE = () => (
-  <div style={{ flex: 1, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 2, background: "#3a3a3a", borderRadius: 6, overflow: "hidden" }}>
-    <Pane>{TERM_LG}</Pane>
-    <Pane>{TERM_LG}</Pane>
-    <Pane>{TERM_LG}</Pane>
-    <Pane>{TERM_LG}</Pane>
-  </div>
-);
-const ThumbF = () => (
-  <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2, background: "#3a3a3a", borderRadius: 6, overflow: "hidden" }}>
-    <div style={{ flex: 1, display: "flex", gap: 2 }}>
-      <Pane>{TERM_LG}</Pane>
-      <Pane>{TERM_LG}</Pane>
-    </div>
-    <Pane>{TERM_LG}</Pane>
-  </div>
-);
-const ThumbG = () => (
-  <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2, background: "#3a3a3a", borderRadius: 6, overflow: "hidden" }}>
-    <div style={{ flex: 1, display: "flex", gap: 2 }}>
-      <Pane>{TERM_LG}</Pane>
-      <Pane>{TERM_LG}</Pane>
-      <Pane>{TERM_LG}</Pane>
-    </div>
-    <Pane>{TERM_LG}</Pane>
-  </div>
-);
-const ThumbH = () => (
-  <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2, background: "#3a3a3a", borderRadius: 6, overflow: "hidden" }}>
-    <Pane>{TERM_LG}</Pane>
-    <Pane>{TERM_LG}</Pane>
-    <Pane>{TERM_LG}</Pane>
-    <Pane>{TERM_LG}</Pane>
-  </div>
-);
-
-const TOP_ROW: LayoutId[] = ["a", "b", "c", "d"];
-const BOTTOM_ROW: LayoutId[] = ["e", "f", "g", "h"];
-
-const THUMB_INNER = {
-  a: ThumbA,
-  b: ThumbB,
-  c: ThumbC,
-  d: ThumbD,
-  e: ThumbE,
-  f: ThumbF,
-  g: ThumbG,
-  h: ThumbH,
-};
-
-export function LayoutChooser() {
-  const [selectedOption, setSelectedOption] = useState<OptionId>("opt1");
-  const [selectedTop, setSelectedTop] = useState<LayoutId>("b");
-  const [selectedBottom, setSelectedBottom] = useState<LayoutId>("e");
-
-  const handleTop = (id: LayoutId) => setSelectedTop(id);
-  const handleBottom = (id: LayoutId) => setSelectedBottom(id);
+  const onRestore = useCallback(async () => {
+    setStatus({ tone: "busy", text: "Restoring windows…" });
+    try {
+      const count = await restoreLayout();
+      setStatus({
+        tone: "ok",
+        text: `${count} window${count === 1 ? "" : "s"} restored.`,
+      });
+    } catch (error) {
+      setStatus({ tone: "error", text: errorText(error) });
+    }
+  }, []);
 
   return (
-    <div className="lc-root">
-      <div style={{ width: "100%", maxWidth: 1280, marginBottom: 24 }}>
-        <h1 className="lc-emoji-title" aria-label="Choose your layout">🤖🎵🎨📱</h1>
-      </div>
-      <div className="lc-sections">
-        {/* Left column */}
-        <div className="lc-col lc-col--left">
-          <h2 className="lc-title">LAYOUT OPTIONS</h2>
-          <div className="lc-opts">
-            {(["opt1", "opt2", "opt3", "opt4"] as OptionId[]).map((id) => {
-              const Bar = OPTION_BARS[id];
-              return (
-                <OptionCard
-                  key={id}
-                  id={id}
-                  selected={selectedOption === id}
-                  onSelect={setSelectedOption}
-                >
-                  <Bar />
-                </OptionCard>
-              );
-            })}
-          </div>
+    <div className={embed ? "lc-root lc-embed" : "lc-root"} ref={rootRef}>
+      <div className="lc-panel">
+        <section className="lc-shelf" aria-label="Open windows">
+          {windows.length === 0 ? (
+            <p className="lc-empty">No windows found</p>
+          ) : (
+            windows.map((item, index) => (
+              <button
+                key={item.hwnd}
+                type="button"
+                className="lc-app"
+                draggable
+                data-selected={selected === item.hwnd || undefined}
+                title={item.title || appName(item)}
+                aria-label={`${appName(item)}: ${item.title || appName(item)}`}
+                onClick={() => void selectWindow(item)}
+                onDragStart={(event) => {
+                  dragging.current = true;
+                  dragFrom.current = index;
+                  event.dataTransfer.effectAllowed = "move";
+                  event.dataTransfer.setData("text/plain", String(item.hwnd));
+                }}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = "move";
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  const from = dragFrom.current;
+                  dragFrom.current = null;
+                  dragging.current = false;
+                  if (from !== null) void moveTile(from, index);
+                }}
+                onDragEnd={() => {
+                  dragFrom.current = null;
+                  dragging.current = false;
+                }}
+              >
+                <span className="lc-app-glyph" aria-hidden="true">
+                  {appGlyph(item)}
+                </span>
+              </button>
+            ))
+          )}
+        </section>
+
+        <div className="lc-head">
+          <h2 className="lc-title">Layouts</h2>
         </div>
 
-        {/* Right section */}
-        <div className="lc-col lc-col--right">
-          <h2 className="lc-title">LAYOUTS</h2>
+        <div className="lc-body">
           <div className="lc-grid">
-            {TOP_ROW.map((id) => {
-              const Inner = THUMB_INNER[id];
-              return (
-                <Thumb
-                  key={id}
-                  id={id}
-                  selected={selectedTop === id}
-                  onSelect={handleTop}
-                >
-                  <Inner />
-                </Thumb>
-              );
-            })}
-            {BOTTOM_ROW.map((id) => {
-              const Inner = THUMB_INNER[id];
-              return (
-                <Thumb
-                  key={id}
-                  id={id}
-                  selected={selectedBottom === id}
-                  onSelect={handleBottom}
-                >
-                  <Inner />
-                </Thumb>
-              );
-            })}
+            {LAYOUTS.map((layout) => (
+              <button
+                key={layout.id}
+                type="button"
+                className="lc-thumb"
+                title={layout.name}
+                aria-label={layout.name}
+                data-active={lastApplied === layout.id || undefined}
+                onClick={() => void apply(layout, windowsRef.current)}
+              >
+                <span className="lc-canvas">
+                  {layout.rects.map((rect, index) => {
+                    const item = windows[index];
+                    return (
+                      <span
+                        key={index}
+                        className="lc-cell"
+                        style={{
+                          left: `${rect.x * 100}%`,
+                          top: `${rect.y * 100}%`,
+                          width: `${rect.w * 100}%`,
+                          height: `${rect.h * 100}%`,
+                        }}
+                      >
+                        {item && (
+                          <span className="lc-cell-glyph" aria-hidden="true">
+                            {appGlyph(item)}
+                          </span>
+                        )}
+                      </span>
+                    );
+                  })}
+                </span>
+              </button>
+            ))}
           </div>
+
+          <button type="button" className="lc-restore" onClick={() => void onRestore()}>
+            Restore
+          </button>
         </div>
+
+        {(status || loadError) && (
+          <p
+            className="lc-status"
+            data-tone={status?.tone ?? "error"}
+            role="status"
+          >
+            {status?.text ?? loadError}
+          </p>
+        )}
       </div>
     </div>
   );
