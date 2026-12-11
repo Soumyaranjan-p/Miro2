@@ -197,6 +197,14 @@ export function LayoutChooser({ embed = false }: { embed?: boolean }) {
         return;
       }
 
+      if (outcome.unfit && outcome.unfit.length > 0) {
+        setStatus({
+          tone: "warn",
+          text: `${outcome.unfit.join(", ")}: too big for its tile — grid adjusted as far as it can go.`,
+        });
+        return;
+      }
+
       setStatus({
         tone: "ok",
         text: `${outcome.moved} window${outcome.moved === 1 ? "" : "s"} tiled.`,

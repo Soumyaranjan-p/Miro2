@@ -5,9 +5,7 @@ use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
     PROCESS_QUERY_LIMITED_INFORMATION,
 };
-use windows::Win32::UI::Shell::{
-    SHQueryUserNotificationState, QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN,
-};
+use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowRect,
     GetWindowThreadProcessId, IsWindowVisible, IsZoomed,
@@ -50,7 +48,12 @@ pub fn cursor_position() -> Option<POINT> {
 }
 
 pub fn foreground_is_fullscreen(window: &WebviewWindow) -> bool {
-    if shell_reports_fullscreen() {
+    // The shell's answer is machine-wide, not about the app in front: a
+    // maximized browser or a video site can leave it at QUNS_BUSY while
+    // nothing covers the screen. Trusting that hid the notch under a normal
+    // maximized window, so only an exclusive D3D app — which has no window
+    // rectangle to read — counts from the shell here.
+    if shell_reports_d3d_fullscreen() {
         return true;
     }
 
@@ -139,10 +142,10 @@ fn process_name(hwnd: HWND) -> Option<String> {
     }
 }
 
-fn shell_reports_fullscreen() -> bool {
+fn shell_reports_d3d_fullscreen() -> bool {
     unsafe {
         match SHQueryUserNotificationState() {
-            Ok(state) => state == QUNS_BUSY || state == QUNS_RUNNING_D3D_FULL_SCREEN,
+            Ok(state) => state == QUNS_RUNNING_D3D_FULL_SCREEN,
             Err(_) => false,
         }
     }

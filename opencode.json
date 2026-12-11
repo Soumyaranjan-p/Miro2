@@ -1,7 +1,7 @@
 {
   "$schema": "opencode.ai/config.json",
   "permission": {
-    "bash": "ask",
-    "edit": "ask"
+    "bash": "allow",
+    "edit": "allow"
   }
 }

@@ -95,12 +95,15 @@ export default function Notch() {
   const onPointerDown = () => {
     if (!isPreview) {
       // Click-to-expand goes through the Rust machine so the window and the
-      // phase move together.
-      if (phase === "collapsed") void notchExpand();
+      // phase move together. The sliver counts too: a click there is the
+      // deliberate gesture the README promises ("a click opens it directly"),
+      // and waiting for the hover to reach the collapsed pill first meant a
+      // click-and-move-down did nothing at all.
+      if (phase === "collapsed" || phase === "sliver") void notchExpand();
       return;
     }
     clearTimers();
-    if (phase === "collapsed") setPreviewPhase("expanded");
+    if (phase === "collapsed" || phase === "sliver") setPreviewPhase("expanded");
   };
 
   return (

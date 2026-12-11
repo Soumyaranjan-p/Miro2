@@ -258,11 +258,14 @@ export async function notchCardHeight(height: number | null): Promise<void> {
 
 /* ── board layouts ── */
 
-/** What a layout did: panes asked for, windows found, windows moved. */
+/** What a layout did: panes asked for, windows found, windows moved.
+ * `unfit` names apps whose minimum size still exceeds their cell after the
+ * grid was adjusted — they may overlap a neighbour. */
 export type LayoutApplyOutcome = {
   panes: number;
   found: number;
   moved: number;
+  unfit?: string[];
 };
 
 export type LayoutPlacementDebug = {

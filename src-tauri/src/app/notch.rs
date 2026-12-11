@@ -139,13 +139,6 @@ impl NotchRuntime {
         }
     }
 
-    /// Hold the expanded phase without stealing focus (agent requests).
-    pub fn set_hold(&self, active: bool) {
-        if let Ok(mut hold) = self.hold.lock() {
-            *hold = active;
-        }
-    }
-
     fn is_held(&self) -> bool {
         self.hold.lock().map(|hold| *hold).unwrap_or(false)
     }
@@ -228,11 +221,12 @@ fn run(app: AppHandle) {
     let mut pending_shrink: Option<u64> = None;
 
     hide_from_taskbar(&window);
-    if place(&window, NotchPhase::Sliver).is_err() {
-        return;
-    }
-    if window.show().is_err() {
-        return;
+    // A failed first placement or show must not end the thread: the notch
+    // would stay off the screen with nothing left to bring it back.
+    let mut warned_place = false;
+    try_place(&window, NotchPhase::Sliver, &mut warned_place);
+    if let Err(err) = window.show() {
+        eprintln!("[notch] first show failed: {err}");
     }
     let _ = window.set_always_on_top(true);
     publish(&window, &runtime, NotchPhase::Sliver);
@@ -248,9 +242,7 @@ fn run(app: AppHandle) {
         if let Some(deadline) = pending_shrink {
             if now_ms >= deadline {
                 pending_shrink = None;
-                if place(&window, tracker.phase()).is_err() {
-                    break;
-                }
+                try_place(&window, tracker.phase(), &mut warned_place);
             }
         }
 
@@ -259,6 +251,19 @@ fn run(app: AppHandle) {
         // collapse the notch out from under the capture.
         if tick % CAPTURE_POLL_EVERY == 0 {
             capture_hold = capture_overlay_active(&window);
+        }
+
+        // Something outside the notch — the shell, an installer, another
+        // app — can un-show the window. The machine would then lay out a
+        // window nobody can see and never show it again, so put it back
+        // whenever it is supposed to be up.
+        if visibility == Visibility::Shown
+            && !capture_hold
+            && !window.is_visible().unwrap_or(true)
+        {
+            eprintln!("[notch] window was hidden outside the notch; showing it again");
+            let _ = window.show();
+            let _ = window.set_always_on_top(true);
         }
 
         // The hotkey wins over everything: fully off until toggled back —
@@ -354,19 +359,24 @@ fn run(app: AppHandle) {
                     )
                 {
                     visibility = Visibility::Shown;
-                    runtime.set_hold(true);
                     tracker.force(phase, now_ms);
-                    if apply_phase(&window, phase, now_ms, &mut pending_shrink).is_err() {
-                        break;
+                    if let Err(err) = apply_phase(&window, phase, now_ms, &mut pending_shrink) {
+                        warn_place(&mut warned_place, &err);
                     }
                     let _ = window.show();
                     let _ = window.set_always_on_top(true);
                     publish(&window, &runtime, phase);
                 } else if visibility == Visibility::Shown && phase != tracker.phase() {
-                    runtime.set_hold(true);
+                    // A click (or an OS drag entering the notch) expands once
+                    // and then hands the machine straight back to the hover
+                    // flow below. Holding here would pin the notch expanded
+                    // forever: the hold reads as "cursor inside" on every
+                    // tick and nothing on this path ever releases it.
                     tracker.force(phase, now_ms);
-                    if apply_phase(&window, tracker.phase(), now_ms, &mut pending_shrink).is_err() {
-                        break;
+                    if let Err(err) =
+                        apply_phase(&window, tracker.phase(), now_ms, &mut pending_shrink)
+                    {
+                        warn_place(&mut warned_place, &err);
                     }
                     let _ = window.show();
                     let _ = window.set_always_on_top(true);
@@ -383,8 +393,8 @@ fn run(app: AppHandle) {
             let phase = tracker.step(inside, now_ms);
 
             if phase != runtime.phase() {
-                if apply_phase(&window, phase, now_ms, &mut pending_shrink).is_err() {
-                    break;
+                if let Err(err) = apply_phase(&window, phase, now_ms, &mut pending_shrink) {
+                    warn_place(&mut warned_place, &err);
                 }
                 publish(&window, &runtime, phase);
             }
@@ -392,6 +402,21 @@ fn run(app: AppHandle) {
 
         thread::sleep(Duration::from_millis(TICK_MS));
         tick = tick.wrapping_add(1);
+    }
+}
+
+/// Place the window; a failure is logged once and retried on the next tick
+/// instead of ending the thread.
+fn try_place(window: &WebviewWindow, phase: NotchPhase, warned: &mut bool) {
+    if let Err(err) = place(window, phase) {
+        warn_place(warned, &err);
+    }
+}
+
+fn warn_place(warned: &mut bool, err: &tauri::Error) {
+    if !*warned {
+        eprintln!("[notch] place failed: {err}");
+        *warned = true;
     }
 }
 

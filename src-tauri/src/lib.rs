@@ -13,7 +13,7 @@ mod media;
 mod power;
 mod state;
 mod system;
-mod tiling;
+pub mod tiling;
 mod windows;
 mod usage;
 
