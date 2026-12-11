@@ -68,7 +68,7 @@ export function VolumeHud() {
               key={i}
               className="volume-hud-seg"
               data-on={i < lit ? "true" : undefined}
-              style={{ "--h": 6 + (i / (SEGMENTS - 1)) * 8 } as CSSProperties}
+              style={{ "--h": 5 + (i / (SEGMENTS - 1)) * 6 } as CSSProperties}
             />
           ))}
         </span>
@@ -83,8 +83,13 @@ export function VolumeHud() {
               <Delta />
             </span>
           )}
-          <span className="volume-hud-value tnum">
-            {muted ? "Muted" : `${level}%`}
+          <span className="volume-hud-value">
+            <span
+              key={muted ? "muted" : level}
+              className="t-title tnum volume-hud-tick"
+            >
+              {muted ? "Muted" : `${level}%`}
+            </span>
           </span>
         </span>
       </div>

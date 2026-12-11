@@ -165,21 +165,28 @@ Charging, Bluetooth headphones connect/disconnect, and Wi-Fi joining play a
 short card inside the notch and dismiss themselves (2.6-3 s); the Wi-Fi card
 leads with the joined network's name and reads `Wi-Fi Connected` beneath it.
 A Wi-Fi join also rises the resting notch to the pill, because the card is
-drawn inside the window and the sliver has no room for it. A leave is the
-same card, quieter: neutral well, the off glyph settling down instead of the
-landing join's ring, and the last known network name under it. Copy follows
-the well by 60 ms so each card reads as one gesture; reduced motion keeps the
-cross-fade and drops the rest.
+drawn inside the window and the sliver has no room for it. A join is the one moment that
+earns the accent, and it earns it as a signal rather than a glow: the glyph
+fills upward from the dot as the rings lock on, and one accent dot lands in
+the card's trailing meta slot. A leave is the same card, quieter: neutral
+well, the off glyph settling down into the frame, the same dot left as a
+hairline ring, and the last known network name under it. Copy follows the
+well by 60 ms so each card reads as one gesture; reduced motion keeps the
+cross-fade and drops the rest. No colored halo on either card: the accent
+stays on the well and the dot.
 The layer is pointer-events: none, enters from the top edge and exits along
 the same path with a faster exit, and condenses to a single line when the
 notch is collapsed. They never appear in navigation.
 
 A volume change is the one transient that answers a gesture rather than an
-event: the same card material holds a speaker icon, twelve level segments and
-the number, rises from the top edge, and stays 1.5 s after the last change. It
-is mounted once and only fades in, so a drag writes the same segments instead
-of stacking cards; the segments and a small caret animate from the live level,
-and reduced motion keeps the fade and drops the spring.
+event: the same ink plate as every floating card holds a speaker icon, twelve
+level segments and the number, rises from the top edge, and stays 1.5 s after
+the last change. The number is the card's one focal point, so it takes the
+Title step while the segments stay a scale: a 5 to 11 px ramp, not a spectrum.
+It is mounted once and only fades in, so a drag writes the same segments
+instead of stacking cards; a new level settles by a pixel, the segments and a
+small caret animate from the live level, and reduced motion keeps the fade and
+drops the rest.
 
 A system volume change (keyboard keys, the Windows volume flyout) counts even
 when the mouse is away: the audio thread reports every change, and the notch

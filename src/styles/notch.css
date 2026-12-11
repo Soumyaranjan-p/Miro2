@@ -888,15 +888,15 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 4px 10px;
+  padding: var(--space-1) var(--space-3);
   border-radius: 10px;
-  /* Opaque, unlike the transient cards: this one sits over the header's date
-     and clock on purpose, so a translucent fill would read as text on text. */
-  background: linear-gradient(180deg, #26262a, #1a1a1d);
+  /* The same plate as the transient cards: one material for every floating
+     card, opaque so the header's date and clock never show through it. */
+  background: rgb(var(--ink));
   box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 0.1),
-    inset 0 1px 0 rgb(255 255 255 / 0.1),
-    0 8px 22px rgb(0 0 0 / 0.55);
+    inset 0 0 0 1px rgb(var(--paper) / 0.11),
+    inset 0 1px 0 rgb(255 255 255 / 0.05),
+    0 6px 16px rgb(0 0 0 / 0.42);
   opacity: 0;
   transform: translateY(-8px) scale(0.96);
   transition:
@@ -930,7 +930,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 14px;
+  height: 12px;
 }
 
 .volume-hud-seg {
@@ -959,16 +959,31 @@
 .volume-hud-reading {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-1);
 }
 
+/* The number is the card's one focal point: it is the answer to "what did the
+   level become", so it takes the Title step while the meter stays a scale. */
 .volume-hud-value {
-  min-width: 30px;
-  text-align: right;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 46px;
   color: var(--i-text);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
+}
+
+/* A new level settles by a pixel instead of swapping in place, so a media key
+   and a drag both show the number landing. */
+.volume-hud-tick {
+  display: inline-block;
+  animation: volume-hud-tick 200ms var(--ease-out-quint);
+}
+
+@keyframes volume-hud-tick {
+  from {
+    opacity: 0.55;
+    transform: translateY(1px);
+  }
 }
 
 /* The caret tells the direction without a second row of copy: it rises in
@@ -1013,7 +1028,7 @@
 /* Collapsed, the pill is the card's own surface: centre the card in the
    38px window and let the clock step aside, so two readings never stack. */
 .volume-hud[data-phase="collapsed"] {
-  top: calc(50% - 12px);
+  top: calc(50% - 13px);
 }
 
 .notch-root[data-phase="collapsed"]
@@ -2579,13 +2594,13 @@
   max-width: calc(100% - var(--space-4));
   padding: var(--space-1) var(--space-2);
   border-radius: 8px;
-  background:
-    linear-gradient(180deg, rgb(var(--paper) / 0.08), rgb(var(--paper) / 0.03)),
-    rgb(var(--ink) / 0.92);
+  /* One solid raised plate, not a sheen: the card is an object on the edge,
+     so it carries a rim and one shadow instead of a gradient. */
+  background: rgb(var(--ink) / 0.94);
   box-shadow:
-    inset 0 0 0 1px rgb(var(--paper) / 0.1),
-    inset 0 1px 0 rgb(255 255 255 / 0.08),
-    0 4px 12px rgb(0 0 0 / 0.35);
+    inset 0 0 0 1px rgb(var(--paper) / 0.11),
+    inset 0 1px 0 rgb(255 255 255 / 0.05),
+    0 6px 16px rgb(0 0 0 / 0.42);
   opacity: 1;
   transform: translateY(0) scale(1);
   transition:
@@ -2611,17 +2626,44 @@
 .transient-well {
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   flex: none;
-  border-radius: var(--radius-pill);
+  /* Wells are 6px in this system, not pills: the radius says "container". */
+  border-radius: 6px;
   background: rgb(var(--accent) / 0.18);
   color: rgb(var(--accent) / 0.95);
 }
 
 .transient-well svg {
-  width: 11px;
-  height: 11px;
+  width: 12px;
+  height: 12px;
+}
+
+/* The mark is the card's meta zone: one dot at the trailing edge answers
+   "joined or gone" from the corner of the eye, before the sub-line is read. */
+.transient-mark {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  margin-left: var(--space-1);
+  border-radius: var(--radius-pill);
+  animation: transient-mark-in 240ms var(--ease-out-quint) 180ms both;
+}
+
+.transient-card[data-kind="wifi-connect"] .transient-mark {
+  background: rgb(var(--accent));
+}
+
+.transient-card[data-kind="wifi-disconnect"] .transient-mark {
+  box-shadow: inset 0 0 0 1px rgb(var(--paper) / 0.42);
+}
+
+@keyframes transient-mark-in {
+  from {
+    opacity: 0;
+    transform: scale(0.35);
+  }
 }
 
 /* A disconnect is information, not celebration: the same card, quiet wells. */
@@ -2673,24 +2715,26 @@
 }
 
 /* ── Wi-Fi: a network arriving, and a network leaving ──
-   The join is the one moment that earns the accent and a ring; the leave is
-   information, so its well is neutral and its glyph settles down instead of
-   landing. The copy follows the well by a beat, so each card reads as one
-   gesture rather than two animations that happen to overlap. */
+   The join is the one moment that earns the accent, and it earns it as a
+   signal rather than a glow: the glyph fills upward from the dot, as if the
+   rings were locking on. The leave is information, so its well is neutral
+   and its glyph settles down into the frame. No colored halo on either card:
+   the accent stays on the well and the one dot. The copy follows the well by
+   a beat, so each card reads as one gesture rather than two animations that
+   happen to overlap. */
 
 .transient-card[data-kind^="wifi"] .transient-well {
-  position: relative;
   transition:
     background-color 220ms var(--ease-out-quint),
     color 220ms var(--ease-out-quint);
 }
 
 .transient-card[data-kind="wifi-connect"] .transient-well svg {
-  animation: transient-wifi-in 420ms var(--ease-out-quint);
+  animation: transient-signal-rise 460ms var(--ease-out-quint) 40ms both;
 }
 
 .transient-card[data-kind="wifi-disconnect"] .transient-well svg {
-  animation: transient-wifi-out 360ms var(--ease-cocoa);
+  animation: transient-signal-settle 400ms var(--ease-cocoa) 40ms both;
 }
 
 .transient-card[data-kind^="wifi"] .transient-copy > * {
@@ -2698,29 +2742,30 @@
 }
 
 .transient-card[data-kind^="wifi"] .transient-sub {
-  animation-delay: 120ms;
+  animation-delay: 110ms;
 }
 
-.transient-card[data-kind="wifi-connect"] .transient-well::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow: 0 0 0 0 rgb(var(--accent) / 0.35);
-  animation: transient-wifi-ping 900ms var(--ease-out-quint) 120ms;
-}
-
-@keyframes transient-wifi-in {
+@keyframes transient-signal-rise {
   from {
-    opacity: 0;
-    transform: scale(0.5) rotate(-12deg);
+    clip-path: inset(100% 0 -12% 0);
+    opacity: 0.3;
+  }
+
+  to {
+    clip-path: inset(-12% 0 -12% 0);
+    opacity: 1;
   }
 }
 
-@keyframes transient-wifi-out {
+@keyframes transient-signal-settle {
   from {
     opacity: 0;
-    transform: translateY(-3px);
+    transform: translateY(-4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
@@ -2731,15 +2776,10 @@
   }
 }
 
-@keyframes transient-wifi-ping {
-  to {
-    box-shadow: 0 0 0 7px rgb(var(--accent) / 0);
-    opacity: 0;
-  }
-}
-
-/* Collapsed, the card condenses to one quiet line inside the 152×30 pill. */
+/* Collapsed, the card condenses to one quiet line inside the 152×30 pill:
+   the well keeps the state, so the meta dot stands down with the sub-line. */
 .transient[data-phase="collapsed"] .transient-sub,
+.transient[data-phase="collapsed"] .transient-mark,
 .transient[data-phase="collapsed"] .transient-batt {
   display: none;
 }
@@ -3208,13 +3248,19 @@
     animation: none;
   }
 
+  .volume-hud-tick {
+    animation: none;
+  }
+
   .volume-hud-seg {
     transition-duration: 1ms;
   }
 
+  /* §14 — the Wi-Fi card keeps its fade that says the network changed and
+     drops the signal wipe, the settling glyph and the dot pop. */
   .transient-card[data-kind^="wifi"] .transient-well svg,
-  .transient-card[data-kind^="wifi"] .transient-well::after,
-  .transient-card[data-kind^="wifi"] .transient-copy > * {
+  .transient-card[data-kind^="wifi"] .transient-copy > *,
+  .transient-mark {
     animation: none;
   }
 

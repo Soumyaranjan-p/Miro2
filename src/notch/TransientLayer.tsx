@@ -234,6 +234,7 @@ export function TransientLayer() {
         </div>
       ) : current.kind === "wifi-connect" || current.kind === "wifi-disconnect" ? (
         <div
+          key={current.id}
           className="transient-card"
           data-kind={current.kind}
           data-muted={current.kind === "wifi-disconnect" || undefined}
@@ -249,6 +250,7 @@ export function TransientLayer() {
                 : "Wi-Fi Disconnected"}
             </span>
           </span>
+          <span className="transient-mark" aria-hidden="true" />
         </div>
       ) : (
         <div
