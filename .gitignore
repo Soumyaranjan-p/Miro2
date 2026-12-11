@@ -9,6 +9,13 @@ lerna-debug.log*
 # Agent skills (third-party, reinstallable)
 .agents/
 .claude/skills/
+.codex/
+.opencode/skills/
+# antislop installer wrote these routing files; reinstall to get them back
+AGENTS.md
+CLAUDE.md
+# Local preview stills
+screenshot_wifi_*.png
 
 # Agent run artifacts
 .zwork/

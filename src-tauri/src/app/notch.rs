@@ -101,6 +101,10 @@ pub struct NotchRuntime {
     /// expanded phase and the window takes keyboard focus, however the mouse
     /// drifts. Released when the input blurs.
     hold: Mutex<bool>,
+    /// Deadline of a system-volume flash. The HUD lives inside the window, so
+    /// a change while the notch rests as a 4px sliver has to raise the
+    /// collapsed pill first; the flash holds it up until the card is done.
+    flash_until: Mutex<Option<Instant>>,
 }
 
 impl NotchRuntime {
@@ -161,6 +165,23 @@ impl NotchRuntime {
 
     fn take_request(&self) -> Option<NotchPhase> {
         self.request.lock().ok().and_then(|mut slot| slot.take())
+    }
+
+    /// Ask the notch to hold the collapsed pill up for `hold`; every new
+    /// system volume change pushes the deadline out, so a run of key presses
+    /// reads as one continuous card.
+    pub fn flash(&self, hold: Duration) {
+        if let Ok(mut until) = self.flash_until.lock() {
+            *until = Some(Instant::now() + hold);
+        }
+    }
+
+    pub fn flash_active(&self) -> bool {
+        self.flash_until
+            .lock()
+            .ok()
+            .and_then(|until| *until)
+            .is_some_and(|until| Instant::now() < until)
     }
 }
 
@@ -386,11 +407,27 @@ fn run(app: AppHandle) {
         }
 
         if visibility == Visibility::Shown && !capture_hold {
+            // A system volume change rises the pill even with the mouse away:
+            // the volume HUD is drawn inside this window, so the 4px sliver
+            // has no room for it. The flash holds the pill until its own
+            // deadline, then the hover machine resumes and sinks it. A notch
+            // already expanded (the user is looking at it) is left alone.
+            let flashing = runtime.flash_active();
+            if flashing && tracker.phase() == NotchPhase::Sliver {
+                tracker.force(NotchPhase::Collapsed, now_ms);
+            }
+
             // A held notch (user is typing) reads as hovered no matter where
             // the mouse went, so the machine never walks it down mid-input.
             let inside = cursor_inside(&window) || runtime.is_held();
             tracker.set_hide_delay(prefs.auto_hide_delay_ms);
-            let phase = tracker.step(inside, now_ms);
+            let phase = if flashing && tracker.phase() == NotchPhase::Collapsed && !inside {
+                // The flash is not hover: the settings hide delay must not
+                // sink the pill while the volume card is still being read.
+                NotchPhase::Collapsed
+            } else {
+                tracker.step(inside, now_ms)
+            };
 
             if phase != runtime.phase() {
                 if let Err(err) = apply_phase(&window, phase, now_ms, &mut pending_shrink) {
@@ -527,6 +564,16 @@ mod tests {
 
     /// The card's height is global state the notch thread and the IPC command
     /// share, so every assertion lives in one test: one ordering, one reset.
+    #[test]
+    fn a_volume_flash_holds_the_pill_until_its_deadline() {
+        let runtime = NotchRuntime::default();
+        assert!(!runtime.flash_active());
+        runtime.flash(Duration::from_millis(0));
+        assert!(!runtime.flash_active());
+        runtime.flash(Duration::from_secs(1));
+        assert!(runtime.flash_active());
+    }
+
     #[test]
     fn a_card_grows_the_expanded_rect_and_lets_it_back_down() {
         set_card_height(None);

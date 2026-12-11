@@ -20,6 +20,7 @@ import type {
   UsageState,
   VolumeState,
   WaterState,
+  WifiState,
 } from "./types";
 
 function hasTauri(): boolean {
@@ -151,6 +152,13 @@ export function onVolumeUpdate(
   return listen<VolumeState>("volume:update", (event) => handler(event.payload));
 }
 
+export function onWifiUpdate(
+  handler: (state: WifiState) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return Promise.resolve(() => {});
+  return listen<WifiState>("wifi:update", (event) => handler(event.payload));
+}
+
 /** The focus thread fired a session-complete chime. Payload: the kind that ended. */
 export function onFocusCompleted(
   handler: (kind: string) => void,
@@ -176,6 +184,7 @@ export {
   mockSystemState,
   mockPowerState,
   mockBluetoothState,
+  mockWifiState,
   driftSystemState,
 } from "./mock";
 

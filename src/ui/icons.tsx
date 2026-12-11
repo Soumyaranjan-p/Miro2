@@ -3,6 +3,8 @@ import {
   Captions,
   BatteryCharging,
   Check,
+  ChevronDown,
+  ChevronUp,
   Cpu,
   Droplet,
   FileText,
@@ -30,6 +32,8 @@ import {
   Volume1,
   Volume2,
   VolumeX,
+  Wifi,
+  WifiOff,
   X,
   type LucideIcon,
   type LucideProps,
@@ -77,9 +81,13 @@ export const CloseIcon = miroIcon(X);
 export const UndoIcon = miroIcon(Undo2);
 export const PencilIcon = miroIcon(Pencil);
 
-/* Transient state icons — charger, headphones. Same set, same stroke. */
+/* Transient state icons — charger, headphones, Wi-Fi. Same set, same stroke. */
 export const ChargingIcon = miroIcon(BatteryCharging);
 export const HeadphonesIcon = miroIcon(Headphones);
+export const WifiIcon = miroIcon(Wifi);
+export const WifiOffIcon = miroIcon(WifiOff);
+export const ChevronUpIcon = miroIcon(ChevronUp);
+export const ChevronDownIcon = miroIcon(ChevronDown);
 
 /* System stats row icons. */
 export const MemoryIcon = miroIcon(MemoryStick);

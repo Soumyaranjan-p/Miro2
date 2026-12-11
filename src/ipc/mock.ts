@@ -5,6 +5,7 @@ import type {
   SystemState,
   UsageSettings,
   UsageState,
+  WifiState,
 } from "./types";
 
 const BASE = Date.now();
@@ -106,6 +107,20 @@ export function driftSystemState(current: SystemState): SystemState {
 
 export function mockPowerState(): PowerState {
   return { charging: false, batteryPercent: 76 };
+}
+
+/**
+ * Preview only: no Wi-Fi thread exists yet, so a browser tab joins a
+ * representative network. `?wifi=<name>` renames it for a rehearsal.
+ */
+export function mockWifiState(): WifiState {
+  let ssid = "Miro Home 5G";
+  try {
+    ssid = new URLSearchParams(window.location.search).get("wifi") || ssid;
+  } catch {
+    // A non-browser tab (tests) keeps the default name.
+  }
+  return { connected: true, ssid };
 }
 
 export function mockBluetoothState(): BluetoothState {

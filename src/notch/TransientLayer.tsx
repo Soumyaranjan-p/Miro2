@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useModel } from "../app/model";
-import { ChargingIcon, HeadphonesIcon } from "../ui/icons";
+import { ChargingIcon, HeadphonesIcon, WifiIcon, WifiOffIcon } from "../ui/icons";
 
 interface TransientBase {
   id: number;
@@ -18,18 +18,31 @@ interface BluetoothTransient extends TransientBase {
   batteryPercent: number | null;
 }
 
-type Transient = ChargingTransient | BluetoothTransient;
+interface WifiTransient extends TransientBase {
+  kind: "wifi-connect" | "wifi-disconnect";
+  name: string;
+}
+
+type Transient = ChargingTransient | BluetoothTransient | WifiTransient;
 
 /** Omit must distribute over the union or the kind-specific keys vanish. */
-type TransientInput = Omit<ChargingTransient, "id"> | Omit<BluetoothTransient, "id">;
+type TransientInput =
+  | Omit<ChargingTransient, "id">
+  | Omit<BluetoothTransient, "id">
+  | Omit<WifiTransient, "id">;
 
 /** Long enough to read, short enough to never feel like an interruption. */
 const CHARGING_MS = 2_600;
 const BLUETOOTH_MS = 3_000;
+const WIFI_MS = 3_000;
 const EXIT_MS = 200;
 
 const ttl = (transient: Transient) =>
-  transient.kind === "charging" ? CHARGING_MS : BLUETOOTH_MS;
+  transient.kind === "charging"
+    ? CHARGING_MS
+    : transient.kind.startsWith("wifi")
+      ? WIFI_MS
+      : BLUETOOTH_MS;
 
 /**
  * Transient states, not pages: the charger being plugged in and Bluetooth
@@ -40,7 +53,7 @@ const ttl = (transient: Transient) =>
  * and reduced motion swaps the movement for a cross-fade in CSS.
  */
 export function TransientLayer() {
-  const { power, bluetooth, phase } = useModel();
+  const { power, bluetooth, wifi, phase } = useModel();
   const [current, setCurrent] = useState<Transient | null>(null);
   const [leaving, setLeaving] = useState(false);
 
@@ -52,7 +65,10 @@ export function TransientLayer() {
   const dismissRef = useRef<() => void>(() => undefined);
   const prevChargingRef = useRef<boolean | null>(null);
   const prevDevicesRef = useRef<Map<string, string> | null>(null);
+  const prevWifiRef = useRef<{ connected: boolean; ssid: string | null } | null>(null);
   const previewPushedRef = useRef(false);
+  /** Rehearsal only: `?hold=1` keeps the deep-linked card up for a still. */
+  const holdRef = useRef(false);
 
   /** Exit the current card along its entry path, then show the next one. */
   const dequeueAndShow = useCallback(() => {
@@ -62,9 +78,9 @@ export function TransientLayer() {
       const next = queueRef.current.shift() ?? null;
       currentRef.current = next;
       setCurrent(next);
-      if (next) {
+      if (next && !holdRef.current) {
         timerRef.current = window.setTimeout(() => dismissRef.current(), ttl(next));
-      } else {
+      } else if (!next) {
         busyRef.current = false;
       }
     }, EXIT_MS);
@@ -124,19 +140,62 @@ export function TransientLayer() {
     }
   }, [bluetooth, enqueue]);
 
-  // Preview deep link: ?transient=charging|bt-connect|bt-disconnect plays
+  // Wi-Fi joining and leaving. Same rule as the charger: a network that was
+  // already up when Miro started is the machine's state, not an event. The
+  // name rides on the transient, so a card on screen keeps the name it was
+  // born with. A leave has no current name, so it keeps the last one.
+  useEffect(() => {
+    if (!wifi) return;
+    const prev = prevWifiRef.current;
+    prevWifiRef.current = { connected: wifi.connected, ssid: wifi.ssid };
+    if (!prev) return;
+
+    if (!prev.connected && wifi.connected) {
+      enqueue({ kind: "wifi-connect", name: wifi.ssid ?? "Wi-Fi" });
+    } else if (prev.connected && !wifi.connected) {
+      enqueue({ kind: "wifi-disconnect", name: prev.ssid ?? "Wi-Fi" });
+    }
+  }, [wifi, enqueue]);
+
+  // Preview deep link: ?transient=charging|bt-connect|bt-disconnect|wifi plays
   // one event on load so the motion can be reviewed in a browser tab.
   useEffect(() => {
     if (!import.meta.env.DEV || previewPushedRef.current) return;
     previewPushedRef.current = true;
-    const kind = new URLSearchParams(window.location.search).get("transient");
+    const params = new URLSearchParams(window.location.search);
+    const kind = params.get("transient");
+    holdRef.current = params.get("hold") === "1";
     if (kind === "charging") {
       enqueue({ kind: "charging", batteryPercent: 76 });
     } else if (kind === "bt-connect") {
       enqueue({ kind: "bt-connect", name: "Pixel Buds Pro", batteryPercent: 68 });
     } else if (kind === "bt-disconnect") {
       enqueue({ kind: "bt-disconnect", name: "Pixel Buds Pro", batteryPercent: null });
+    } else if (kind === "wifi") {
+      enqueue({ kind: "wifi-connect", name: params.get("wifi") || "Miro Home 5G" });
+    } else if (kind === "wifi-disconnect") {
+      enqueue({
+        kind: "wifi-disconnect",
+        name: params.get("wifi") || "Miro Home 5G",
+      });
     }
+
+    // Rehearsal loop: a deep-linked transient replays while the tab stays
+    // open, so the motion can be watched more than once without a reload.
+    const replayKind =
+      kind === "wifi"
+        ? "wifi-connect"
+        : kind === "wifi-disconnect"
+          ? "wifi-disconnect"
+          : null;
+    if (!replayKind || holdRef.current) return;
+    const replay = window.setInterval(() => {
+      enqueue({
+        kind: replayKind,
+        name: params.get("wifi") || "Miro Home 5G",
+      });
+    }, 4_500);
+    return () => window.clearInterval(replay);
   }, [enqueue]);
 
   useEffect(() => () => window.clearTimeout(timerRef.current), []);
@@ -172,6 +231,24 @@ export function TransientLayer() {
               />
             </span>
           )}
+        </div>
+      ) : current.kind === "wifi-connect" || current.kind === "wifi-disconnect" ? (
+        <div
+          className="transient-card"
+          data-kind={current.kind}
+          data-muted={current.kind === "wifi-disconnect" || undefined}
+        >
+          <span className="transient-well" aria-hidden="true">
+            {current.kind === "wifi-connect" ? <WifiIcon /> : <WifiOffIcon />}
+          </span>
+          <span className="transient-copy">
+            <span className="t-body transient-title">{current.name}</span>
+            <span className="t-label transient-sub">
+              {current.kind === "wifi-connect"
+                ? "Wi-Fi Connected"
+                : "Wi-Fi Disconnected"}
+            </span>
+          </span>
         </div>
       ) : (
         <div

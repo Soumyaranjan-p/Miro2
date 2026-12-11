@@ -15,6 +15,7 @@ mod state;
 mod system;
 pub mod tiling;
 mod windows;
+mod wifi;
 mod usage;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -99,6 +100,7 @@ pub fn run() {
             system::spawn(app.handle().clone());
             power::spawn(app.handle().clone());
             bluetooth::spawn(app.handle().clone());
+            wifi::spawn(app.handle().clone());
 
             // Ctrl+Alt+Shift+N — the escape hatch: fully hide or bring back the
             // notch, whatever state the machine is in. A stale copy of Miro, or

@@ -149,6 +149,16 @@ export interface VolumeState {
   muted: boolean;
 }
 
+/**
+ * The Wi-Fi network Miro would report joined. There is no Rust thread yet, so
+ * the browser preview supplies one and the app reports null.
+ */
+export interface WifiState {
+  connected: boolean;
+  /** The joined network's name; null while no network is joined. */
+  ssid: string | null;
+}
+
 export type MediaAction = "toggle" | "play" | "pause" | "next" | "previous";
 
 export interface UsageWindow {

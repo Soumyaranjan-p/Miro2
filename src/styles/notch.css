@@ -237,6 +237,7 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
+  transition: opacity 140ms var(--ease-out-quint);
 }
 
 /* A running or paused session stays glanceable while collapsed: one dot and
@@ -865,6 +866,160 @@
 .island-control-side:focus-visible {
   outline: 2px solid var(--i-accent);
   outline-offset: 2px;
+}
+
+/* ── volume HUD: the level answers itself in segments, then steps aside.
+   The card stays mounted and only fades in on a change, so a drag repaints
+   the same segments instead of mounting a card per step. Segments and the
+   caret animate from their live value; every change restarts the hold. ── */
+
+.volume-hud {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  z-index: 7;
+  pointer-events: none;
+}
+
+.volume-hud-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px 10px;
+  border-radius: 10px;
+  /* Opaque, unlike the transient cards: this one sits over the header's date
+     and clock on purpose, so a translucent fill would read as text on text. */
+  background: linear-gradient(180deg, #26262a, #1a1a1d);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.1),
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    0 8px 22px rgb(0 0 0 / 0.55);
+  opacity: 0;
+  transform: translateY(-8px) scale(0.96);
+  transition:
+    transform 260ms var(--ease-cocoa),
+    opacity 160ms var(--ease-out-quint);
+}
+
+.volume-hud[data-visible="true"] .volume-hud-card {
+  opacity: 1;
+  transform: none;
+}
+
+.volume-hud-icon {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--i-text);
+}
+
+.volume-hud-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+.volume-hud[data-muted="true"] .volume-hud-icon {
+  color: var(--i-dim);
+}
+
+.volume-hud-meter {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+}
+
+.volume-hud-seg {
+  display: block;
+  width: 3px;
+  height: calc(var(--h) * 1px);
+  border-radius: 1.5px;
+  background: rgb(255 255 255 / 0.16);
+  transform: scaleY(0.45);
+  transform-origin: 50% 100%;
+  transition:
+    background-color 140ms var(--ease-out-quint),
+    transform 180ms var(--ease-cocoa);
+}
+
+.volume-hud-seg[data-on="true"] {
+  background: var(--i-text);
+  transform: scaleY(1);
+}
+
+.volume-hud[data-muted="true"] .volume-hud-seg {
+  background: rgb(255 255 255 / 0.12);
+  transform: scaleY(0.45);
+}
+
+.volume-hud-reading {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.volume-hud-value {
+  min-width: 30px;
+  text-align: right;
+  color: var(--i-text);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+/* The caret tells the direction without a second row of copy: it rises in
+   from below on an increase, from above on a decrease, then rests. */
+.volume-hud-delta {
+  display: grid;
+  place-items: center;
+  width: 10px;
+  color: rgb(var(--accent));
+  animation: volume-hud-delta-up 320ms var(--ease-out-quint);
+}
+
+.volume-hud-delta[data-direction="down"] {
+  color: var(--i-dim);
+  animation-name: volume-hud-delta-down;
+}
+
+.volume-hud-delta svg {
+  width: 10px;
+  height: 10px;
+}
+
+@keyframes volume-hud-delta-up {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+
+@keyframes volume-hud-delta-down {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+}
+
+.volume-hud[data-phase="collapsed"] .volume-hud-meter,
+.volume-hud[data-phase="collapsed"] .volume-hud-delta {
+  display: none;
+}
+
+/* Collapsed, the pill is the card's own surface: centre the card in the
+   38px window and let the clock step aside, so two readings never stack. */
+.volume-hud[data-phase="collapsed"] {
+  top: calc(50% - 12px);
+}
+
+.notch-root[data-phase="collapsed"]
+  .notch-shell:has(.volume-hud[data-visible="true"])
+  .island-collapsed-center {
+  opacity: 0;
 }
 
 /* ── page indicator: the pages' own icons, active in a white pill ── */
@@ -2517,6 +2672,72 @@
   }
 }
 
+/* ── Wi-Fi: a network arriving, and a network leaving ──
+   The join is the one moment that earns the accent and a ring; the leave is
+   information, so its well is neutral and its glyph settles down instead of
+   landing. The copy follows the well by a beat, so each card reads as one
+   gesture rather than two animations that happen to overlap. */
+
+.transient-card[data-kind^="wifi"] .transient-well {
+  position: relative;
+  transition:
+    background-color 220ms var(--ease-out-quint),
+    color 220ms var(--ease-out-quint);
+}
+
+.transient-card[data-kind="wifi-connect"] .transient-well svg {
+  animation: transient-wifi-in 420ms var(--ease-out-quint);
+}
+
+.transient-card[data-kind="wifi-disconnect"] .transient-well svg {
+  animation: transient-wifi-out 360ms var(--ease-cocoa);
+}
+
+.transient-card[data-kind^="wifi"] .transient-copy > * {
+  animation: transient-wifi-copy 300ms var(--ease-out-quint) 60ms both;
+}
+
+.transient-card[data-kind^="wifi"] .transient-sub {
+  animation-delay: 120ms;
+}
+
+.transient-card[data-kind="wifi-connect"] .transient-well::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 0 rgb(var(--accent) / 0.35);
+  animation: transient-wifi-ping 900ms var(--ease-out-quint) 120ms;
+}
+
+@keyframes transient-wifi-in {
+  from {
+    opacity: 0;
+    transform: scale(0.5) rotate(-12deg);
+  }
+}
+
+@keyframes transient-wifi-out {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes transient-wifi-copy {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+
+@keyframes transient-wifi-ping {
+  to {
+    box-shadow: 0 0 0 7px rgb(var(--accent) / 0);
+    opacity: 0;
+  }
+}
+
 /* Collapsed, the card condenses to one quiet line inside the 152×30 pill. */
 .transient[data-phase="collapsed"] .transient-sub,
 .transient[data-phase="collapsed"] .transient-batt {
@@ -2974,6 +3195,27 @@
 
   .transient-batt-fill {
     animation-duration: 0.01ms;
+  }
+
+  /* §14 — the volume HUD keeps its fade that says "the level changed" and
+     drops the slide, the caret pop and the segment spring. */
+  .volume-hud-card {
+    transform: none;
+    transition: opacity 180ms ease;
+  }
+
+  .volume-hud-delta {
+    animation: none;
+  }
+
+  .volume-hud-seg {
+    transition-duration: 1ms;
+  }
+
+  .transient-card[data-kind^="wifi"] .transient-well svg,
+  .transient-card[data-kind^="wifi"] .transient-well::after,
+  .transient-card[data-kind^="wifi"] .transient-copy > * {
+    animation: none;
   }
 
   /* §14 — gentler equivalents, not absence: the title keeps its ellipsis

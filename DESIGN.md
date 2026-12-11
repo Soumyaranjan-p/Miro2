@@ -161,11 +161,33 @@ Every agent Miro knows about is listed, installed or not, as six 14px rows three
 
 ## Transient states — overlays, never sections
 
-Charging and Bluetooth headphones connect/disconnect play a short card inside
-the notch and dismiss themselves (2.6-3 s). The layer is pointer-events: none,
-enters from the top edge and exits along the same path with a faster exit, and
-condenses to a single line when the notch is collapsed. They never appear in
-navigation.
+Charging, Bluetooth headphones connect/disconnect, and Wi-Fi joining play a
+short card inside the notch and dismiss themselves (2.6-3 s); the Wi-Fi card
+leads with the joined network's name and reads `Wi-Fi Connected` beneath it.
+A Wi-Fi join also rises the resting notch to the pill, because the card is
+drawn inside the window and the sliver has no room for it. A leave is the
+same card, quieter: neutral well, the off glyph settling down instead of the
+landing join's ring, and the last known network name under it. Copy follows
+the well by 60 ms so each card reads as one gesture; reduced motion keeps the
+cross-fade and drops the rest.
+The layer is pointer-events: none, enters from the top edge and exits along
+the same path with a faster exit, and condenses to a single line when the
+notch is collapsed. They never appear in navigation.
+
+A volume change is the one transient that answers a gesture rather than an
+event: the same card material holds a speaker icon, twelve level segments and
+the number, rises from the top edge, and stays 1.5 s after the last change. It
+is mounted once and only fades in, so a drag writes the same segments instead
+of stacking cards; the segments and a small caret animate from the live level,
+and reduced motion keeps the fade and drops the spring.
+
+A system volume change (keyboard keys, the Windows volume flyout) counts even
+when the mouse is away: the audio thread reports every change, and the notch
+rises from the 4 px sliver to the collapsed pill for 2 s so the card has a
+window to live in. There the card centres itself, drops the segments and the
+caret, and the clock steps aside — two readings never stack. Fullscreen hiding
+still wins; the notch never rises over a video, and the first level read at
+launch is the machine's state, not an event.
 
 ## States and scope
 

@@ -7,6 +7,7 @@ import { useSpringDriver } from "../motion/useSpring";
 import { notchExpand } from "../ipc/client";
 import { Island } from "./Island";
 import { TransientLayer } from "./TransientLayer";
+import { VolumeHud } from "./VolumeHud";
 
 export default function Notch() {
   const { phase, isPreview, setPreviewPhase } = useModel();
@@ -117,6 +118,7 @@ export default function Notch() {
       >
         <Island />
         <TransientLayer />
+        <VolumeHud />
       </div>
     </div>
   );

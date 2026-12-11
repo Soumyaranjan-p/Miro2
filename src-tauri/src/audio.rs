@@ -24,9 +24,15 @@ use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED,
 };
 
+use crate::app::notch::NotchRuntime;
 use crate::ipc::types::VolumeState;
 
-const POLL_MS: u64 = 500;
+/// 250 ms keeps a keyboard volume key visible in the notch within a beat;
+/// one COM scalar read at this rate costs nothing.
+const POLL_MS: u64 = 250;
+/// The volume card holds 1.5 s in the UI, measured from the event. The window
+/// must stay risen a little past that, and one poll may arrive late.
+const HUD_FLASH_MS: u64 = 2_000;
 
 /// Commands from the frontend, applied on the audio thread (COM objects are
 /// apartment-bound; the poll loop already lives there).
@@ -97,6 +103,10 @@ fn run(app: AppHandle, rx: Receiver<VolumeCommand>) {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
 
+    // The first read is the machine's state, not an event: the level that was
+    // set before Miro started must not raise the notch at launch.
+    let mut first_read = true;
+
     loop {
         let Some(endpoint) = open_endpoint() else {
             // No audio device (yet? RDP session without audio?) — retry.
@@ -134,8 +144,17 @@ fn run(app: AppHandle, rx: Receiver<VolumeCommand>) {
                     changed
                 };
                 if changed {
+                    // Any outside change — keyboard keys, the Windows volume
+                    // flyout — is the same event here, so the notch rises for
+                    // all of them; the HUD itself listens to `volume:update`.
+                    if !first_read {
+                        if let Some(notch) = app.try_state::<NotchRuntime>() {
+                            notch.flash(Duration::from_millis(HUD_FLASH_MS));
+                        }
+                    }
                     let _ = app.emit("volume:update", level);
                 }
+                first_read = false;
             }
 
             thread::sleep(Duration::from_millis(POLL_MS));

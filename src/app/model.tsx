@@ -21,6 +21,7 @@ import {
   isTauri,
   mockBluetoothState,
   mockPowerState,
+  mockWifiState,
   mockSystemState,
   notchExpand,
   notchTyping,
@@ -37,6 +38,7 @@ import {
   onTodoUpdate,
   onVolumeUpdate,
   onWaterUpdate,
+  onWifiUpdate,
   onDragDrop,
   setMuted,
   setVolume as setVolumeCommand,
@@ -61,6 +63,7 @@ import type {
   PageId,
   PowerState,
   SystemState,
+  WifiState,
 } from "../ipc/types";
 import { chime } from "./chime";
 import { PAGE_IDS } from "./pages";
@@ -82,6 +85,8 @@ interface NotchModel {
   system: SystemState | null;
   power: PowerState | null;
   bluetooth: BluetoothState | null;
+  /** The joined Wi-Fi network; null in the app until a Rust thread reports one. */
+  wifi: WifiState | null;
   /** A wall-clock beat (250 ms) while a session runs, so countdowns tick. */
   now: number;
   /** True while an OS drag is over the notch; the shelf page shows its drop target. */
@@ -189,6 +194,7 @@ export function NotchProvider({ children }: { children: ReactNode }) {
   const [system, setSystem] = useState<SystemState | null>(null);
   const [power, setPower] = useState<PowerState | null>(null);
   const [bluetooth, setBluetooth] = useState<BluetoothState | null>(null);
+  const [wifi, setWifi] = useState<WifiState | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const clock = useMinuteClock();
   // A seek races the next poll: SMTC reports the old position for a beat
@@ -260,6 +266,7 @@ export function NotchProvider({ children }: { children: ReactNode }) {
     subscribeSide(onSystemUpdate, setSystem);
     subscribeSide(onPowerUpdate, setPower);
     subscribeSide(onBluetoothUpdate, setBluetooth);
+    subscribeSide(onWifiUpdate, setWifi);
 
     // A session just ended somewhere: the chime plays unless the user turned
     // it off in Settings.
@@ -763,6 +770,7 @@ export function NotchProvider({ children }: { children: ReactNode }) {
       system: isTauri ? system : mockSystemState(),
       power: isTauri ? power : mockPowerState(),
       bluetooth: isTauri ? bluetooth : mockBluetoothState(),
+      wifi: isTauri ? wifi : mockWifiState(),
       now,
       dragActive,
       setPage,
@@ -798,6 +806,7 @@ export function NotchProvider({ children }: { children: ReactNode }) {
     system,
     power,
     bluetooth,
+    wifi,
     dragActive,
     setPage,
     togglePlay,

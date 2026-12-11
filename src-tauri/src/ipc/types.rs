@@ -155,6 +155,16 @@ pub struct VolumeState {
     pub muted: bool,
 }
 
+/// The joined Wi-Fi network, polled from the WinRT connectivity stack.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WifiState {
+    pub connected: bool,
+    /// The network's name; null while no Wi-Fi network is joined, or when
+    /// Windows withholds the name.
+    pub ssid: Option<String>,
+}
+
 /// Mirrors `AppSnapshot` in `src/ipc/types.ts`.
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
