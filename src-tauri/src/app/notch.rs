@@ -21,6 +21,13 @@ const SLIVER_WIDTH: f64 = 160.0;
 const SLIVER_HEIGHT: f64 = 4.0;
 const COLLAPSED_WIDTH: f64 = 160.0;
 const COLLAPSED_HEIGHT: f64 = 38.0;
+/// Window rect while a volume flash holds the collapsed pill up. The HUD
+/// pill is centred in the window viewport and runs up to ~300px wide on
+/// spring overshoot, so in the 160px collapsed rect its right-aligned
+/// reading falls outside the native window and never paints. The shell
+/// itself stays 160x38, centred in this rect by the frontend flex root.
+const FLASH_WIDTH: f64 = 420.0;
+const FLASH_HEIGHT: f64 = 80.0;
 const EXPANDED_WIDTH: f64 = 420.0;
 const EXPANDED_HEIGHT: f64 = 190.0;
 /// The tallest the ask card may make the notch: deep enough for a long
@@ -68,7 +75,7 @@ fn card_height() -> f64 {
 /// layout tick: half a second of a clipped footer is the bug, not the budget.
 pub fn reflow(window: &WebviewWindow, phase: NotchPhase) {
     if phase == NotchPhase::Expanded {
-        let _ = place(window, phase);
+        let _ = place(window, phase, false);
     }
 }
 
@@ -245,7 +252,7 @@ fn run(app: AppHandle) {
     // A failed first placement or show must not end the thread: the notch
     // would stay off the screen with nothing left to bring it back.
     let mut warned_place = false;
-    try_place(&window, NotchPhase::Sliver, &mut warned_place);
+    try_place(&window, NotchPhase::Sliver, false, &mut warned_place);
     if let Err(err) = window.show() {
         eprintln!("[notch] first show failed: {err}");
     }
@@ -263,7 +270,12 @@ fn run(app: AppHandle) {
         if let Some(deadline) = pending_shrink {
             if now_ms >= deadline {
                 pending_shrink = None;
-                try_place(&window, tracker.phase(), &mut warned_place);
+                try_place(
+                    &window,
+                    tracker.phase(),
+                    runtime.flash_active(),
+                    &mut warned_place,
+                );
             }
         }
 
@@ -295,7 +307,7 @@ fn run(app: AppHandle) {
                 if runtime.is_held() {
                     visibility = Visibility::Shown;
                     tracker.force(NotchPhase::Expanded, now_ms);
-                    let _ = place(&window, NotchPhase::Expanded);
+                    let _ = place(&window, NotchPhase::Expanded, false);
                     let _ = window.show();
                     let _ = window.set_focusable(true);
                     let _ = window.set_focus();
@@ -310,7 +322,7 @@ fn run(app: AppHandle) {
         } else if visibility == Visibility::HiddenByHotkey {
             visibility = Visibility::Shown;
             tracker.reset();
-            let _ = place(&window, NotchPhase::Sliver);
+            let _ = place(&window, NotchPhase::Sliver, false);
             let _ = window.show();
             publish(&window, &runtime, NotchPhase::Sliver);
         }
@@ -335,14 +347,14 @@ fn run(app: AppHandle) {
                             // The card is waiting: straight back over the
                             // video, keyboard focus included.
                             tracker.force(NotchPhase::Expanded, now_ms);
-                            let _ = place(&window, NotchPhase::Expanded);
+                            let _ = place(&window, NotchPhase::Expanded, false);
                             let _ = window.show();
                             let _ = window.set_always_on_top(true);
                             let _ = window.set_focusable(true);
                             publish(&window, &runtime, NotchPhase::Expanded);
                         } else {
                             tracker.reset();
-                            let _ = place(&window, NotchPhase::Sliver);
+                            let _ = place(&window, NotchPhase::Sliver, false);
                             let _ = window.show();
                             publish(&window, &runtime, NotchPhase::Sliver);
                         }
@@ -356,7 +368,7 @@ fn run(app: AppHandle) {
                         publish(&window, &runtime, NotchPhase::Hidden);
                     }
                     Visibility::Shown if pending_shrink.is_none() => {
-                        ensure_layout(&window, tracker.phase());
+                        ensure_layout(&window, tracker.phase(), runtime.flash_active());
                     }
                     _ => {}
                 }
@@ -381,7 +393,13 @@ fn run(app: AppHandle) {
                 {
                     visibility = Visibility::Shown;
                     tracker.force(phase, now_ms);
-                    if let Err(err) = apply_phase(&window, phase, now_ms, &mut pending_shrink) {
+                    if let Err(err) = apply_phase(
+                        &window,
+                        phase,
+                        runtime.flash_active(),
+                        now_ms,
+                        &mut pending_shrink,
+                    ) {
                         warn_place(&mut warned_place, &err);
                     }
                     let _ = window.show();
@@ -395,7 +413,13 @@ fn run(app: AppHandle) {
                     // tick and nothing on this path ever releases it.
                     tracker.force(phase, now_ms);
                     if let Err(err) =
-                        apply_phase(&window, tracker.phase(), now_ms, &mut pending_shrink)
+                        apply_phase(
+                            &window,
+                            tracker.phase(),
+                            runtime.flash_active(),
+                            now_ms,
+                            &mut pending_shrink,
+                        )
                     {
                         warn_place(&mut warned_place, &err);
                     }
@@ -430,7 +454,13 @@ fn run(app: AppHandle) {
             };
 
             if phase != runtime.phase() {
-                if let Err(err) = apply_phase(&window, phase, now_ms, &mut pending_shrink) {
+                if let Err(err) = apply_phase(
+                    &window,
+                    phase,
+                    flashing,
+                    now_ms,
+                    &mut pending_shrink,
+                ) {
                     warn_place(&mut warned_place, &err);
                 }
                 publish(&window, &runtime, phase);
@@ -444,8 +474,8 @@ fn run(app: AppHandle) {
 
 /// Place the window; a failure is logged once and retried on the next tick
 /// instead of ending the thread.
-fn try_place(window: &WebviewWindow, phase: NotchPhase, warned: &mut bool) {
-    if let Err(err) = place(window, phase) {
+fn try_place(window: &WebviewWindow, phase: NotchPhase, hud: bool, warned: &mut bool) {
+    if let Err(err) = place(window, phase, hud) {
         warn_place(warned, &err);
     }
 }
@@ -462,17 +492,18 @@ fn publish(window: &WebviewWindow, runtime: &NotchRuntime, phase: NotchPhase) {
     let _ = window.emit("notch:state", NotchState { phase });
 }
 
-fn dimensions(phase: NotchPhase) -> (f64, f64) {
+fn dimensions(phase: NotchPhase, hud: bool) -> (f64, f64) {
     match phase {
         NotchPhase::Sliver => (SLIVER_WIDTH, SLIVER_HEIGHT),
         NotchPhase::Expanded => (EXPANDED_WIDTH, card_height().max(EXPANDED_HEIGHT)),
+        NotchPhase::Collapsed if hud => (FLASH_WIDTH, FLASH_HEIGHT),
         NotchPhase::Collapsed => (COLLAPSED_WIDTH, COLLAPSED_HEIGHT),
         NotchPhase::Hidden => (SLIVER_WIDTH, SLIVER_HEIGHT),
     }
 }
 
-fn target_rect(monitor: &Monitor, phase: NotchPhase) -> (i32, i32, u32, u32) {
-    let (width, height) = dimensions(phase);
+fn target_rect(monitor: &Monitor, phase: NotchPhase, hud: bool) -> (i32, i32, u32, u32) {
+    let (width, height) = dimensions(phase, hud);
     top_center_rect(
         monitor.position().x,
         monitor.position().y,
@@ -489,6 +520,7 @@ fn target_rect(monitor: &Monitor, phase: NotchPhase) -> (i32, i32, u32, u32) {
 fn apply_phase(
     window: &WebviewWindow,
     phase: NotchPhase,
+    hud: bool,
     now_ms: u64,
     pending_shrink: &mut Option<u64>,
 ) -> tauri::Result<()> {
@@ -496,7 +528,7 @@ fn apply_phase(
         return Ok(());
     }
 
-    let (width, height) = dimensions(phase);
+    let (width, height) = dimensions(phase, hud);
     let (current_width, current_height) = window
         .outer_size()
         .map(|size| (size.width as f64, size.height as f64))
@@ -508,26 +540,26 @@ fn apply_phase(
     }
 
     *pending_shrink = None;
-    place(window, phase)
+    place(window, phase, hud)
 }
 
-fn place(window: &WebviewWindow, phase: NotchPhase) -> tauri::Result<()> {
+fn place(window: &WebviewWindow, phase: NotchPhase, hud: bool) -> tauri::Result<()> {
     let Some(monitor) = window.primary_monitor()? else {
         return Ok(());
     };
 
-    let (x, y, width, height) = target_rect(&monitor, phase);
+    let (x, y, width, height) = target_rect(&monitor, phase, hud);
     window.set_size(PhysicalSize::new(width, height))?;
     window.set_position(PhysicalPosition::new(x, y))?;
     Ok(())
 }
 
-fn ensure_layout(window: &WebviewWindow, phase: NotchPhase) {
+fn ensure_layout(window: &WebviewWindow, phase: NotchPhase, hud: bool) {
     let Ok(Some(monitor)) = window.primary_monitor() else {
         return;
     };
 
-    let (x, y, width, height) = target_rect(&monitor, phase);
+    let (x, y, width, height) = target_rect(&monitor, phase, hud);
     let matches = match (window.outer_position(), window.outer_size()) {
         (Ok(position), Ok(size)) => {
             position.x == x && position.y == y && size.width == width && size.height == height
@@ -578,25 +610,47 @@ mod tests {
     fn a_card_grows_the_expanded_rect_and_lets_it_back_down() {
         set_card_height(None);
         assert_eq!(
-            dimensions(NotchPhase::Expanded),
+            dimensions(NotchPhase::Expanded, false),
             (EXPANDED_WIDTH, EXPANDED_HEIGHT)
         );
 
         set_card_height(Some(312.0));
-        assert_eq!(dimensions(NotchPhase::Expanded).1, 312.0);
+        assert_eq!(dimensions(NotchPhase::Expanded, false).1, 312.0);
 
         // Never shorter than the notch itself, never taller than the cap.
         set_card_height(Some(40.0));
-        assert_eq!(dimensions(NotchPhase::Expanded).1, EXPANDED_HEIGHT);
+        assert_eq!(dimensions(NotchPhase::Expanded, false).1, EXPANDED_HEIGHT);
         set_card_height(Some(4_000.0));
-        assert_eq!(dimensions(NotchPhase::Expanded).1, MAX_CARD_HEIGHT);
+        assert_eq!(dimensions(NotchPhase::Expanded, false).1, MAX_CARD_HEIGHT);
 
         // Other phases keep their fixed rects whatever the card last asked for.
-        assert_eq!(dimensions(NotchPhase::Collapsed).1, COLLAPSED_HEIGHT);
-        assert_eq!(dimensions(NotchPhase::Sliver).1, SLIVER_HEIGHT);
+        assert_eq!(dimensions(NotchPhase::Collapsed, false).1, COLLAPSED_HEIGHT);
+        assert_eq!(dimensions(NotchPhase::Sliver, false).1, SLIVER_HEIGHT);
 
         // A closed card hands the expanded rect back.
         set_card_height(None);
-        assert_eq!(dimensions(NotchPhase::Expanded).1, EXPANDED_HEIGHT);
+        assert_eq!(dimensions(NotchPhase::Expanded, false).1, EXPANDED_HEIGHT);
+    }
+
+    #[test]
+    fn a_volume_flash_widens_only_the_collapsed_rect() {
+        // The HUD pill is centred in the window viewport, so the flash
+        // rect must fit it whole, reading included.
+        assert_eq!(
+            dimensions(NotchPhase::Collapsed, true),
+            (FLASH_WIDTH, FLASH_HEIGHT)
+        );
+        assert_eq!(
+            dimensions(NotchPhase::Collapsed, false),
+            (COLLAPSED_WIDTH, COLLAPSED_HEIGHT)
+        );
+        assert_eq!(
+            dimensions(NotchPhase::Sliver, true),
+            (SLIVER_WIDTH, SLIVER_HEIGHT)
+        );
+        assert_eq!(
+            dimensions(NotchPhase::Expanded, true),
+            (EXPANDED_WIDTH, EXPANDED_HEIGHT)
+        );
     }
 }

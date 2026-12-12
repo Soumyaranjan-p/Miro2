@@ -30,9 +30,11 @@ use crate::ipc::types::VolumeState;
 /// 250 ms keeps a keyboard volume key visible in the notch within a beat;
 /// one COM scalar read at this rate costs nothing.
 const POLL_MS: u64 = 250;
-/// The volume card holds 1.5 s in the UI, measured from the event. The window
-/// must stay risen a little past that, and one poll may arrive late.
-const HUD_FLASH_MS: u64 = 2_000;
+/// The volume card holds 1.6 s in the UI, then plays its close spring.
+/// The window must stay at the flash rect past both (a shrink back to
+/// 160px mid-close would clip the pill's right edge), and one poll may
+/// arrive late.
+const HUD_FLASH_MS: u64 = 2_600;
 
 /// Commands from the frontend, applied on the audio thread (COM objects are
 /// apartment-bound; the poll loop already lives there).

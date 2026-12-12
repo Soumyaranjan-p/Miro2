@@ -16,12 +16,31 @@
 .vhf-text {
   position: absolute;
   right: 18px;
+  /* Centre on the pill's midline (see reference: number right, vertically
+     centred, inside the fill at high levels). Centred with margin. The
+     number is two clipped copies (light above the liquid surface, dark
+     below), so no blend mode is involved. */
+  top: 50%;
+  margin-top: -0.5em;
+  line-height: 1;
   font-weight: 700;
   font-size: 12px;
   color: #f5f5f7;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+
+.vhf-text-above {
+  display: block;
+  color: #f5f5f7;
+}
+
+.vhf-text-below {
+  position: absolute;
+  inset: 0;
+  display: block;
+  color: #0b0b0b;
 }
 
 .vhf-muted {

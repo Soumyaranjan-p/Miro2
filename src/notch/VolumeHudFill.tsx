@@ -186,9 +186,9 @@ export function VolumeHudFill({
   }, [reduced]);
 
   const openUsed = Math.min(1.15, Math.max(0, openSpring.value));
-  const w = 150 + 120 * openUsed;
-  const h = 30 + 30 * openUsed;
-  const r = 10 + 12 * openUsed;
+ const w = 120 + 90 * openUsed;
+const h = 24 + 20 * openUsed;
+const r = 8 + 8 * openUsed;
 
   const levelVal = Math.min(1.04, Math.max(0, levelSpring.value));
   const top = h - levelVal * (h - 4) * openUsed;
@@ -227,6 +227,19 @@ export function VolumeHudFill({
 
   const textOpacity = Math.max(0, Math.min(1, openUsed * 1.4 - 0.4));
 
+  // Where the liquid surface cuts the number, sampled at the number's x
+  // with the same wave the path uses. The number renders as two clipped
+  // copies (light above the surface, dark below) instead of a difference
+  // blend: blend plus fade opacity left near-white text invisible on the
+  // white fill in the Tauri webview.
+  const textTop = h / 2 - 6;
+  const surfX = right - 19;
+  const surfY =
+    top +
+    amp * Math.sin(surfX * 0.045 + t * 6) +
+    amp * 0.5 * Math.sin(surfX * 0.11 - t * 4.2);
+  const splitPct = Math.min(100, Math.max(0, ((surfY - textTop) / 12) * 100));
+
   // Hide completely when closed so no idle black notch overlaps the real notch.
   // The component stays mounted, so reopen on level/muted change still works.
   if (openTargetRef.current === 0 && openSpring.value <= 0.001) return null;
@@ -254,14 +267,32 @@ export function VolumeHudFill({
       </svg>
       <div
         className="vhf-text"
-        style={{ top: 8, opacity: textOpacity } as CSSProperties}
+        style={{ opacity: textOpacity } as CSSProperties}
       >
         {muted ? (
           <span className="vhf-muted">Muted</span>
         ) : (
-          <span style={{ mixBlendMode: "difference" as const }}>
-            {Math.round(level)}
-          </span>
+          <>
+            <span
+              className="vhf-text-above"
+              style={
+                {
+                  clipPath: `inset(0 0 ${100 - splitPct}% 0)`,
+                } as CSSProperties
+              }
+            >
+              {Math.round(level)}
+            </span>
+            <span
+              className="vhf-text-below"
+              aria-hidden="true"
+              style={
+                { clipPath: `inset(${splitPct}% 0 0 0)` } as CSSProperties
+              }
+            >
+              {Math.round(level)}
+            </span>
+          </>
         )}
       </div>
     </div>
