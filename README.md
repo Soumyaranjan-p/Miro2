@@ -45,7 +45,7 @@ Lyrics are the one network feature: fetched from [LRCLIB](https://lrclib.net) fo
 
 Everything persists on this machine, in Tauri's app-data folder for `com.miro.app`:
 
-- `state.json` — to-do list, water goal and pours, focus minutes and completions today, and the drop shelf (see below).
+- `state.json` — to-do list, water goal and pours, focus minutes and completions today, and dropped files (no page shows them; see Known edges).
 - `usage-settings.json` — which AI-usage providers are enabled.
 
 Corollaries worth knowing: there is no cloud sync and no account; the notch preferences (hide-in-fullscreen, auto-hide speed) live only in memory; lyrics and artwork caches last for the one run; and **Restore** only remembers pre-layout window positions until Miro exits.
@@ -80,7 +80,7 @@ The webview also runs in a plain browser with mocks (`src/ipc/mock.ts`), which i
 
 ### Known edges
 
-- Dropping files onto the notch still stores them on the persisted shelf, but the shelf page UI was replaced by Layouts — dropped items have no visible surface yet.
+- The shelf page no longer exists: the tab now opens Layouts. A file dropped on the notch is still saved to `state.json`, but nothing on screen lists or opens it, and its old CSS and page component are unused.
 - A System page (CPU / RAM / disk meters) exists and the stats thread feeds it, but `system` is not in the default page order, so it is unreachable in normal use.
 - The native window can grow taller than 190 px for card-style surfaces (up to 640 px via `notch_card_height`); no shipped page uses that yet.
 
