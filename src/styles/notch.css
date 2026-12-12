@@ -2640,32 +2640,6 @@
   height: 12px;
 }
 
-/* The mark is the card's meta zone: one dot at the trailing edge answers
-   "joined or gone" from the corner of the eye, before the sub-line is read. */
-.transient-mark {
-  width: 5px;
-  height: 5px;
-  flex: none;
-  margin-left: var(--space-1);
-  border-radius: var(--radius-pill);
-  animation: transient-mark-in 240ms var(--ease-out-quint) 180ms both;
-}
-
-.transient-card[data-kind="wifi-connect"] .transient-mark {
-  background: rgb(var(--accent));
-}
-
-.transient-card[data-kind="wifi-disconnect"] .transient-mark {
-  box-shadow: inset 0 0 0 1px rgb(var(--paper) / 0.42);
-}
-
-@keyframes transient-mark-in {
-  from {
-    opacity: 0;
-    transform: scale(0.35);
-  }
-}
-
 /* A disconnect is information, not celebration: the same card, quiet wells. */
 .transient-card[data-muted] .transient-well {
   background: rgb(var(--paper) / 0.08);
@@ -2714,72 +2688,9 @@
   }
 }
 
-/* ── Wi-Fi: a network arriving, and a network leaving ──
-   The join is the one moment that earns the accent, and it earns it as a
-   signal rather than a glow: the glyph fills upward from the dot, as if the
-   rings were locking on. The leave is information, so its well is neutral
-   and its glyph settles down into the frame. No colored halo on either card:
-   the accent stays on the well and the one dot. The copy follows the well by
-   a beat, so each card reads as one gesture rather than two animations that
-   happen to overlap. */
-
-.transient-card[data-kind^="wifi"] .transient-well {
-  transition:
-    background-color 220ms var(--ease-out-quint),
-    color 220ms var(--ease-out-quint);
-}
-
-.transient-card[data-kind="wifi-connect"] .transient-well svg {
-  animation: transient-signal-rise 460ms var(--ease-out-quint) 40ms both;
-}
-
-.transient-card[data-kind="wifi-disconnect"] .transient-well svg {
-  animation: transient-signal-settle 400ms var(--ease-cocoa) 40ms both;
-}
-
-.transient-card[data-kind^="wifi"] .transient-copy > * {
-  animation: transient-wifi-copy 300ms var(--ease-out-quint) 60ms both;
-}
-
-.transient-card[data-kind^="wifi"] .transient-sub {
-  animation-delay: 110ms;
-}
-
-@keyframes transient-signal-rise {
-  from {
-    clip-path: inset(100% 0 -12% 0);
-    opacity: 0.3;
-  }
-
-  to {
-    clip-path: inset(-12% 0 -12% 0);
-    opacity: 1;
-  }
-}
-
-@keyframes transient-signal-settle {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes transient-wifi-copy {
-  from {
-    opacity: 0;
-    transform: translateY(2px);
-  }
-}
-
 /* Collapsed, the card condenses to one quiet line inside the 152×30 pill:
    the well keeps the state, so the meta dot stands down with the sub-line. */
 .transient[data-phase="collapsed"] .transient-sub,
-.transient[data-phase="collapsed"] .transient-mark,
 .transient[data-phase="collapsed"] .transient-batt {
   display: none;
 }
@@ -3254,14 +3165,6 @@
 
   .volume-hud-seg {
     transition-duration: 1ms;
-  }
-
-  /* §14 — the Wi-Fi card keeps its fade that says the network changed and
-     drops the signal wipe, the settling glyph and the dot pop. */
-  .transient-card[data-kind^="wifi"] .transient-well svg,
-  .transient-card[data-kind^="wifi"] .transient-copy > *,
-  .transient-mark {
-    animation: none;
   }
 
   /* §14 — gentler equivalents, not absence: the title keeps its ellipsis

@@ -46,3 +46,11 @@
 .vhf-muted {
   color: #e5625a;
 }
+
+/* Reduced motion drops the springs and the wave; keep the comprehension
+   fade for the number (the inline opacity snaps in one render). */
+@media (prefers-reduced-motion: reduce) {
+  .vhf-text {
+    transition: opacity 160ms var(--ease-out-quint);
+  }
+}

@@ -1,0 +1,83 @@
+.whp {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  pointer-events: none;
+  line-height: 1;
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+}
+
+.whp-svg {
+  display: block;
+}
+
+.whp-content {
+  position: absolute;
+  inset: 0;
+}
+
+/* Trace box: 92px wide, 20px in from the notch's left edge (the SVG pill
+   starts 6px into the container), its middle line 3px below the centre. */
+.whp-trace {
+  position: absolute;
+  left: 26px;
+  top: calc(50% - 11px);
+  display: block;
+}
+
+.whp-divider {
+  position: absolute;
+  left: 130px;
+  top: 50%;
+  margin-top: -11px;
+  width: 1px;
+  height: 22px;
+  background: #2c2c2e;
+}
+
+.whp-text {
+  position: absolute;
+  left: 144px;
+  right: 18px;
+  top: 0;
+  bottom: 0;
+}
+
+.whp-title,
+.whp-sub {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transform: translateY(-50%);
+}
+
+.whp-title {
+  top: calc(50% - 8px);
+  font-size: 14px;
+  font-weight: 600;
+  color: #f5f5f7;
+}
+
+.whp-title-disconnected {
+  color: #e5625a;
+}
+
+.whp-sub {
+  top: calc(50% + 9px);
+  font-size: 12px;
+  color: #8e8e93;
+}
+
+/* Reduced motion: springs snap and the trace freezes; keep the fade. */
+@media (prefers-reduced-motion: reduce) {
+  .whp-content {
+    transition: opacity 160ms
+      var(--ease-out-quint, cubic-bezier(0.23, 1, 0.32, 1));
+  }
+}

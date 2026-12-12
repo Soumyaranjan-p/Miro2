@@ -169,11 +169,14 @@ export function VolumeHudFill({
 
   useEffect(() => () => window.clearTimeout(timerRef.current), []);
 
-  // Time for wave.
+  // Time for wave. The loop runs only while the HUD is visible: this
+  // component is always mounted, and an unconditional 60fps setState for a
+  // hidden pill would re-render it forever.
   const [t, setT] = useState(0);
+  const waveActive = openSpring.value > 0.001 || openTargetRef.current === 1;
   useEffect(() => {
-    if (reduced) {
-      setT(0);
+    if (reduced || !waveActive) {
+      if (reduced) setT(0);
       return;
     }
     let raf = 0;
@@ -183,7 +186,7 @@ export function VolumeHudFill({
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [reduced]);
+  }, [reduced, waveActive]);
 
   const openUsed = Math.min(1.15, Math.max(0, openSpring.value));
  const w = 120 + 90 * openUsed;

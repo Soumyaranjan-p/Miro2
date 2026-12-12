@@ -8,9 +8,10 @@ import { notchExpand } from "../ipc/client";
 import { Island } from "./Island";
 import { TransientLayer } from "./TransientLayer";
 import { VolumeHudFill } from "./VolumeHudFill";
+import { WifiHudPulse } from "./WifiHudPulse";
 
 export default function Notch() {
-  const { phase, isPreview, setPreviewPhase, snapshot } = useModel();
+  const { phase, isPreview, setPreviewPhase, snapshot, wifi } = useModel();
   const hoverTimer = useRef(0);
   const leaveTimer = useRef(0);
 
@@ -122,6 +123,12 @@ export default function Notch() {
           level={snapshot?.volume.volume ?? 0}
           muted={snapshot?.volume.muted ?? false}
         />
+        {wifi && (
+          <WifiHudPulse
+            connected={wifi.connected}
+            networkName={wifi.ssid ?? ""}
+          />
+        )}
       </div>
     </div>
   );
