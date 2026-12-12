@@ -1,0 +1,29 @@
+.vhf {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  pointer-events: none;
+  line-height: 1;
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+}
+
+.vhf-svg {
+  display: block;
+}
+
+.vhf-text {
+  position: absolute;
+  right: 18px;
+  font-weight: 700;
+  font-size: 12px;
+  color: #f5f5f7;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.vhf-muted {
+  color: #e5625a;
+}

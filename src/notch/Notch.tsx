@@ -7,10 +7,10 @@ import { useSpringDriver } from "../motion/useSpring";
 import { notchExpand } from "../ipc/client";
 import { Island } from "./Island";
 import { TransientLayer } from "./TransientLayer";
-import { VolumeHud } from "./VolumeHud";
+import { VolumeHudFill } from "./VolumeHudFill";
 
 export default function Notch() {
-  const { phase, isPreview, setPreviewPhase } = useModel();
+  const { phase, isPreview, setPreviewPhase, snapshot } = useModel();
   const hoverTimer = useRef(0);
   const leaveTimer = useRef(0);
 
@@ -118,7 +118,10 @@ export default function Notch() {
       >
         <Island />
         <TransientLayer />
-        <VolumeHud />
+        <VolumeHudFill
+          level={snapshot?.volume.volume ?? 0}
+          muted={snapshot?.volume.muted ?? false}
+        />
       </div>
     </div>
   );
