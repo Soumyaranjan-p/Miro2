@@ -12,12 +12,14 @@ import {
 import {
   getAppSnapshot,
   controlMedia,
+  dismissDaySheet,
   driftSystemState,
   focusPause,
   focusResume,
   focusSetMinutes,
   focusStart,
   focusStop,
+  getDaySheet,
   isTauri,
   mockBluetoothState,
   mockPowerState,
@@ -26,6 +28,7 @@ import {
   notchExpand,
   notchTyping,
   onBluetoothUpdate,
+  onDaySheetUpdate,
   onFocusCompleted,
   onFocusUpdate,
   onLyricsUpdate,
@@ -40,6 +43,7 @@ import {
   onWaterUpdate,
   onWifiUpdate,
   onDragDrop,
+  setDaySheetSettings as setDaySheetSettingsCommand,
   setMuted,
   setVolume as setVolumeCommand,
   shelfAdd,
@@ -58,6 +62,8 @@ import {
 import type {
   AppSnapshot,
   BluetoothState,
+  DaySheetSettings,
+  DaySheetState,
   FocusState,
   NotchPhase,
   PageId,
@@ -91,6 +97,10 @@ interface NotchModel {
   now: number;
   /** True while an OS drag is over the notch; the shelf page shows its drop target. */
   dragActive: boolean;
+  /** Day Sheet settings plus the due end-of-day card, when one is due. */
+  daySheet: DaySheetState;
+  dismissDaySheetCard: () => void;
+  saveDaySheetSettings: (settings: DaySheetSettings) => void;
   setPage: (page: PageId) => void;
   setPreviewPhase: (phase: NotchPhase | null) => void;
   togglePlay: () => void;
@@ -196,6 +206,7 @@ export function NotchProvider({ children }: { children: ReactNode }) {
   const [bluetooth, setBluetooth] = useState<BluetoothState | null>(null);
   const [wifi, setWifi] = useState<WifiState | null>(null);
   const [dragActive, setDragActive] = useState(false);
+  const [daySheetState, setDaySheetState] = useState<DaySheetState | null>(null);
   const clock = useMinuteClock();
   // A seek races the next poll: SMTC reports the old position for a beat
   // after the command, and painting it would yank the scrubber backwards.
@@ -263,6 +274,7 @@ export function NotchProvider({ children }: { children: ReactNode }) {
         else stops.push(stop);
       });
     };
+    subscribeSide(onDaySheetUpdate, setDaySheetState);
     subscribeSide(onSystemUpdate, setSystem);
     subscribeSide(onPowerUpdate, setPower);
     subscribeSide(onBluetoothUpdate, setBluetooth);
@@ -749,6 +761,39 @@ export function NotchProvider({ children }: { children: ReactNode }) {
     void notchTyping(active);
   }, []);
 
+  /* ── day sheet ── */
+
+  // Initial read on mount; the Rust ticker pushes `daysheet:update`
+  // afterwards whenever the due card or settings change.
+  useEffect(() => {
+    let cancelled = false;
+    void getDaySheet()
+      .then((loaded) => {
+        if (!cancelled) setDaySheetState(loaded);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const dismissDaySheetCard = useCallback(() => {
+    void dismissDaySheet()
+      .then(setDaySheetState)
+      .catch(() => undefined);
+  }, []);
+
+  const saveDaySheetSettings = useCallback((settings: DaySheetSettings) => {
+    setDaySheetState((current) =>
+      current
+        ? { settings, card: settings.enabled ? current.card : null }
+        : current,
+    );
+    void setDaySheetSettingsCommand(settings)
+      .then(setDaySheetState)
+      .catch(() => undefined);
+  }, []);
+
   // §16 wayfinding — a fresh expansion always opens on Focus: the notch's
   // home face is the deep-work timer (the user's last page still wins while
   // already expanded, and a hidden Focus page is never forced).
@@ -782,6 +827,12 @@ export function NotchProvider({ children }: { children: ReactNode }) {
       wifi: isTauri ? wifi : mockWifiState(),
       now,
       dragActive,
+      daySheet: daySheetState ?? {
+        settings: { enabled: true, cutoffHour: 4, showTime: "22:00" },
+        card: null,
+      },
+      dismissDaySheetCard,
+      saveDaySheetSettings,
       setPage,
       setPreviewPhase,
       togglePlay,
@@ -817,6 +868,9 @@ export function NotchProvider({ children }: { children: ReactNode }) {
     bluetooth,
     wifi,
     dragActive,
+    daySheetState,
+    dismissDaySheetCard,
+    saveDaySheetSettings,
     setPage,
     togglePlay,
     seek,

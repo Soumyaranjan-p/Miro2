@@ -2572,6 +2572,208 @@
 
 /* ----------------------------------------------------------- transient */
 
+/* Day Sheet: the end-of-day card covers the expanded island while it is
+   up and sizes the shell itself (`--daysheet-h`, set from the measured
+   card; Rust grows the window to match). Same enter/exit path as the
+   transient cards below: down from the top edge, exit faster. */
+.notch-root[data-daysheet="true"] .notch-shell {
+  height: var(--daysheet-h, 190px);
+  /* Only the card's own height animates here; the shell's normal height
+     is spring-driven frame by frame and must never lag a transition. */
+  transition: height 260ms var(--ease-cocoa);
+}
+
+.daysheet-card {
+  /* Top-anchored with auto height: the measured height is the content's
+     own, which is what the shell and the Rust window grow to. Above the
+     transient layer, so a passing Wi-Fi or volume card cannot cover the
+     header or the dismiss key of the one card that stays up. */
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 9px var(--i-pad-x) 7px;
+  background: var(--i-fill);
+  color: var(--i-text);
+  opacity: 1;
+  transform: none;
+  transform-origin: 50% 0;
+  transition:
+    transform 260ms var(--ease-cocoa),
+    opacity 220ms var(--ease-out-quint);
+}
+
+@starting-style {
+  .daysheet-card:not([data-leaving]) {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.96);
+  }
+}
+
+.daysheet-card[data-leaving] {
+  opacity: 0;
+  transform: translateY(-10px) scale(0.96);
+  transition-duration: 180ms, 160ms;
+}
+
+.daysheet-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.daysheet-divider {
+  height: 1px;
+  flex: none;
+  background: rgb(var(--paper) / 0.07);
+}
+
+.daysheet-title {
+  color: var(--i-text);
+}
+
+.daysheet-date {
+  color: var(--i-dim);
+}
+
+.daysheet-dismiss {
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--i-dim);
+  cursor: pointer;
+  transition:
+    color 160ms var(--ease-out-quint),
+    background-color 160ms var(--ease-out-quint),
+    transform 160ms var(--ease-out-quint);
+}
+
+.daysheet-dismiss:active {
+  transform: scale(0.94);
+}
+
+@media (hover: hover) {
+  .daysheet-dismiss:hover {
+    color: var(--i-text);
+    background: var(--i-surface);
+  }
+}
+
+.daysheet-dismiss:focus-visible {
+  outline: 2px solid rgb(var(--paper) / 0.75);
+  outline-offset: 2px;
+}
+
+.daysheet-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.daysheet-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 22px;
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 220ms var(--ease-out-quint),
+    transform 220ms var(--ease-out-quint);
+}
+
+/* Rows arrive a beat apart (delay set inline, 40ms per row), the same
+   stagger language as the island rows. It never blocks the dismiss key. */
+@starting-style {
+  .daysheet-row {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* The well is a scanning aid: the eye finds a metric by its glyph
+   before reading its label. Same 22px well as the transient cards. */
+.daysheet-iconwell {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--i-surface);
+  color: var(--i-dim);
+}
+
+.daysheet-label {
+  color: var(--i-dim);
+}
+
+.daysheet-values {
+  margin-left: auto;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.daysheet-value {
+  color: var(--i-text);
+}
+
+.daysheet-average {
+  color: var(--i-dim);
+}
+
+.daysheet-footer {
+  margin-top: auto;
+  padding-top: var(--space-2);
+  border-top: 1px solid rgb(var(--paper) / 0.07);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.daysheet-dots {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+
+.daysheet-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgb(var(--paper) / 0.16);
+}
+
+.daysheet-dot[data-active="true"] {
+  background: rgb(var(--paper) / 0.85);
+}
+
+/* Today is the live day: its dot alone carries the accent, and only
+   when the day is active so far. */
+.daysheet-dot[data-current="true"] {
+  background: rgb(var(--paper) / 0.35);
+}
+
+.daysheet-dot[data-current="true"][data-active="true"] {
+  background: rgb(var(--accent));
+}
+
+.daysheet-consistency {
+  color: var(--i-dim);
+}
+
 /* Transient states are overlays, not sections: the charger plugging in and
    Bluetooth audio arriving play a short card inside the notch and dismiss
    themselves. pointer-events: none — an event can never block input. */
@@ -2873,6 +3075,61 @@
   min-width: 0;
 }
 
+.settings-daysheet {
+  grid-column: 1 / -1;
+}
+
+/* Hour steppers: the same raised track as the segmented control, with
+   minus/plus keys either side of the tabular value. */
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  height: 24px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--i-surface);
+}
+
+.stepper-key {
+  width: 20px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--i-dim);
+  cursor: pointer;
+  transition: color 160ms var(--ease-out-quint);
+}
+
+@media (hover: hover) {
+  .stepper-key:hover:not(:disabled) {
+    color: var(--i-text);
+  }
+}
+
+.stepper-key:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.stepper-key:focus-visible {
+  outline: 2px solid rgb(var(--paper) / 0.75);
+  outline-offset: 1px;
+}
+
+.stepper-value {
+  min-width: 38px;
+  text-align: center;
+  color: var(--i-text);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+}
+
 .settings-heading {
   color: var(--i-dim);
   font-size: var(--type-label-size);
@@ -3146,6 +3403,35 @@
 
   .transient-batt-fill {
     animation-duration: 0.01ms;
+  }
+
+  /* §14 — the Day Sheet card keeps its cross-fade and drops the slide. */
+  .daysheet-card {
+    transition:
+      opacity 180ms ease,
+      transform 0.01ms;
+  }
+
+  @starting-style {
+    .daysheet-card:not([data-leaving]) {
+      transform: none;
+    }
+  }
+
+  .daysheet-card[data-leaving] {
+    transform: none;
+  }
+
+  .daysheet-row {
+    transition:
+      opacity 180ms ease,
+      transform 0.01ms;
+  }
+
+  @starting-style {
+    .daysheet-row {
+      transform: none;
+    }
   }
 
   /* §14 — the volume HUD keeps its fade that says "the level changed" and

@@ -12,6 +12,7 @@ Miro rests as a thin sliver at the top edge. Hovering is staged: a deliberate 12
 - **Typing hold** — any notch input keeps the notch expanded and focused so it cannot walk down mid-sentence.
 - **Escape hatch** — `Ctrl + Alt + Shift + N` hides or restores the notch.
 - **Transient moments** — the charger being plugged in and Bluetooth audio devices connecting/disconnecting play a short self-dismissing card inside the notch (unplugging shows nothing). Cards queue one at a time and never steal focus.
+- **Day Sheet** — once a day the notch raises an end-of-day card summarizing focus time and rounds, water, tasks done/total, Claude tokens, and tracks played, each against its 7-day average where there is enough history. It keeps a local daily log (see below), can be dismissed for the day, and can be turned off in Settings.
 - **Quiet chrome** — no taskbar button, no tray icon, no autostart; it sits on the primary monitor only and runs until you end the process.
 
 ## Pages
@@ -25,7 +26,7 @@ Miro rests as a thin sliver at the top edge. Hovering is staged: a deliberate 12
 | **Water** | Set a daily goal (0.5–10 L), then tap glasses in the ring to pour up to that glass (tap a full glass to drain back), or use +Glass / Undo. A day strip (08:00–22:00) marks each pour and estimates when the next glass is due — display only, no reminder fires. Resets at local midnight. |
 | **Layouts** | Arranges your open windows. Up to four window chips sit on top — click one to focus it, drag to reorder — and eight layouts (2/3/4 columns, two stack-and-large splits, a 2×2 grid, and two 3-top + 1-bottom splits) tile them on the front-most window's monitor with 8 px gaps. Apps too big for their tile stay overlapping and are named in a status warning; **Restore** puts every window back where it was before the first layout of the session. Your last-used layout is remembered. |
 | **To-do** | One-line tasks: add on Enter or +, complete/reopen with the check, delete, rename in place by double-clicking the title. Open tasks first, eight visible at a time, with an open/done count in the footer. |
-| **Settings** | Hide-in-fullscreen, auto-hide speed (Fast 300 ms · Normal 800 ms · Slow 1500 ms), and which AI-usage providers appear. The provider toggles persist; the two notch prefs are session-only and reset on restart. |
+| **Settings** | Hide-in-fullscreen, auto-hide speed (Fast 300 ms · Normal 800 ms · Slow 1500 ms), which AI-usage providers appear, and the Day Sheet card (on/off, day-end hour, show time). The provider toggles and Day Sheet settings persist; the two notch prefs are session-only and reset on restart. |
 
 ## AI usage, without the cloud
 
@@ -41,24 +42,43 @@ The usage engine reads only what each tool already stores locally and keeps only
 
 Lyrics are the one network feature: fetched from [LRCLIB](https://lrclib.net) for the current track, through the system proxy, cached for the run only.
 
+## Day Sheet
+
+The end-of-day card summarizes a **sheet day**: a day that ends at a configurable local hour (04:00 by default, so an evening that runs past midnight still belongs together). At the configured show time (22:00 by default) the card raises the notch once with that day so far, labelled "so far" because it is compared against full days; if the app was closed at show time, the last completed day's card appears on next launch instead. Dismissing (button or Escape) is recorded, so a day shows at most once; the whole card can be switched off in Settings. Before the show time, an earlier missed card is still due; a completed day with no log record at all shows nothing.
+
+A versioned local log (`day-sheet.json`, see below) records one entry per sheet day, updated as events happen, so a crash or quit mid-day keeps the day. Missing data is stored as unknown (`null`), never as zero: a day the app never ran, or Claude usage before the first entry that day, reads as no data rather than a fabricated 0.
+
+- **Focus** — completed focus sessions credit their planned minutes and one round to the sheet day they complete in. Pauses do not inflate the minutes, because the session end moves with them.
+- **Water** — pours add (and Undo subtracts) from the sheet day of the pour's own timestamp. This is independent of the Water page's own midnight reset.
+- **Tasks** — toggling a task done stamps the sheet day it completed on; reopening subtracts from that same day, never below zero. The card's total is the task list size when the card is computed (snapshotted into the record once a completed day's card is built; the current day always reads live).
+- **Claude tokens** — the deduped transcript entries the usage adapter already reads are summed directly per sheet day: their timestamps place each entry, and the four counters (input, output, cache creation, cache read) are stored separately. The card shows their total, matching the Usage page windows. Past days freeze after their first final sum, so transcripts being deleted on their rolling 8-day window cannot rewrite history, and the current day can never shrink when a file vanishes.
+- **Tracks played** — a play counts only after 30 seconds of actual playback (half the track when it is shorter than 60 seconds), so skips never count. Playback credit is capped by wall time per poll, so seeks and sleep gaps earn nothing. The last track key and its counted flag persist, so restarting mid-song does not recount.
+
+Comparisons are per metric: the average of the previous 7 days **that have that metric**, hidden when fewer than 3 such days exist. Consistency reads as a sentence plus one dot per counted day, active meaning at least one focus round or completed task: "Active 5 of the last 7 days", neutral either way, with no streaks to break. In the first week the denominator counts only days since install ("Active 2 of 3 days").
+
+To preview the card with sample data in a browser, run `npm run dev` and open `http://localhost:1420/?phase=expanded&daysheet=1` (browser mock only; the real app always reads the actual log). In the app itself, set **Shows at** in Settings to the current hour to raise today's card on demand.
+
 ## Local data and privacy
 
 Everything persists on this machine, in Tauri's app-data folder for `com.miro.app`:
 
 - `state.json` — to-do list, water goal and pours, focus minutes and completions today, and dropped files (no page shows them; see Known edges).
 - `usage-settings.json` — which AI-usage providers are enabled.
+- `day-sheet.json` — the versioned Day Sheet log and settings (current format v3): per-sheet-day focus, water, tasks, split Claude tokens, tracks played, the install date behind first-week consistency, and the last dismissed card day. Records older than 90 days are pruned.
 
-Corollaries worth knowing: there is no cloud sync and no account; the notch preferences (hide-in-fullscreen, auto-hide speed) live only in memory; lyrics and artwork caches last for the one run; and **Restore** only remembers pre-layout window positions until Miro exits.
+Format changes migrate existing records and never reset them: the original file is backed up first (`day-sheet.json.v2.bak` beside it for a v2 original), then rewritten at the current version with every record preserved. Unreadable files are backed up as `.corrupt.bak` and left on disk untouched.
+
+Corollaries worth knowing: there is no cloud sync and no account; the notch preferences (hide-in-fullscreen, auto-hide speed) live only in memory, while Day Sheet settings persist; lyrics and artwork caches last for the one run; and **Restore** only remembers pre-layout window positions until Miro exits.
 
 ## Architecture
 
-Rust owns the OS-facing domain and persistence; React renders a typed snapshot and sends commands back. The Rust side runs named threads — notch placement/hover (60 ms tick), media (SMTC, poll rate follows the notch phase), lyrics, master volume, deep-work timer, CPU/RAM/disk stats, power, Bluetooth and usage — while React keeps view state (open phase, local page swipe, transient queue) in context.
+Rust owns the OS-facing domain and persistence; React renders a typed snapshot and sends commands back. The Rust side runs named threads — notch placement/hover (60 ms tick), media (SMTC, poll rate follows the notch phase), lyrics, master volume, deep-work timer, CPU/RAM/disk stats, power, Bluetooth, usage and the Day Sheet due-check (30 s, emits `daysheet:update` on change) — while React keeps view state (open phase, local page swipe, transient queue) in context.
 
 ```
 src/
   App.tsx                 routes the notch vs. the standalone ?view=layout chooser
   app/                    app model: snapshot, commands, clock, formatting, chime
-  notch/                  Island shell (collapsed face, header, page strip, media + volume), pages, transients
+  notch/                  Island shell (collapsed face, header, page strip, media + volume), pages, transients, Day Sheet card
   layout/                 LayoutChooser and the eight layout definitions
   ipc/                    typed client, Tauri event subscriptions, mocks
   motion/                 spring presets and drivers
@@ -73,16 +93,16 @@ src-tauri/src/
   system.rs power.rs      machine stats, charger and battery
   bluetooth.rs            connected Bluetooth audio endpoints
   usage/                  local usage adapters and 80/95% notifications
-  state/                  persisted JSON (state.json; usage settings live beside it)
+  state/                  persisted JSON (state.json, the Day Sheet log in daysheet.rs; usage settings live beside them)
 ```
 
-The webview also runs in a plain browser with mocks (`src/ipc/mock.ts`), which is how the UI can be developed without the native shell. Direct preview links (`?phase=expanded&page=widgets`, `?transient=charging`) work in dev builds only; `?view=layout` opens the standalone layout chooser.
+The webview also runs in a plain browser with mocks (`src/ipc/mock.ts`), which is how the UI can be developed without the native shell. Direct preview links (`?phase=expanded&page=widgets`, `?transient=charging`, `?daysheet=1` for a sample Day Sheet card) work in dev builds only; `?view=layout` opens the standalone layout chooser.
 
 ### Known edges
 
 - The shelf page no longer exists: the tab now opens Layouts. A file dropped on the notch is still saved to `state.json`, but nothing on screen lists or opens it, and its old CSS and page component are unused.
 - A System page (CPU / RAM / disk meters) exists and the stats thread feeds it, but `system` is not in the default page order, so it is unreachable in normal use.
-- The native window can grow taller than 190 px for card-style surfaces (up to 640 px via `notch_card_height`); no shipped page uses that yet.
+- The native window can grow taller than 190 px for card-style surfaces (up to 640 px via `notch_card_height`); the Day Sheet card uses this to size itself, and hands the fixed expanded height back on dismiss.
 
 ## Development
 
@@ -103,6 +123,7 @@ Useful checks:
 ```powershell
 npx tsc --noEmit
 npm run test:layouts       # the eight layout definitions: bounds + no overlaps
+npm run test:daysheet      # Day Sheet card formatting helpers
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 

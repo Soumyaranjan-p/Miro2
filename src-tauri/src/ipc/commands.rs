@@ -9,7 +9,7 @@ use crate::app::notch::NotchRuntime;
 use crate::audio::{VolumeCommand, VolumeRuntime};
 use crate::focus::{FocusCommand, FocusRuntime, MAX_MINUTES, MIN_MINUTES};
 use crate::media::{MediaCommand, MediaRuntime};
-use crate::state::daysheet::DaySheetRuntime;
+use crate::state::daysheet::{DaySheetRuntime, DaySheetSettings, DaySheetState};
 use crate::state::{PersistedState, StateRuntime};
 use crate::usage::{store, UsageRuntime};
 
@@ -542,6 +542,51 @@ pub fn window_focus(hwnd: i64) -> Result<(), String> {
 #[tauri::command]
 pub fn window_raise(hwnd: i64) {
     crate::windows::raise(hwnd);
+}
+
+/* ── day sheet ── */
+
+fn day_sheet_now(app: &AppHandle, state: &StateRuntime) -> (i64, Option<u32>) {
+    let tasks_total = state.snapshot(app).0.todo.len() as u32;
+    (crate::focus::now_ms() as i64, Some(tasks_total))
+}
+
+fn emit_day_sheet(app: &AppHandle, state: &DaySheetState) {
+    let _ = app.emit("daysheet:update", state.clone());
+}
+
+/// Settings plus the due card, if any. The frontend polls this on load
+/// and listens for `daysheet:update` afterwards.
+#[tauri::command]
+pub fn day_sheet_get(app: AppHandle, state: State<'_, StateRuntime>) -> DaySheetState {
+    let (now_ms, tasks_total) = day_sheet_now(&app, &state);
+    app.state::<DaySheetRuntime>().pending_state(&app, now_ms, tasks_total)
+}
+
+/// "Not today": the due card's day is marked dismissed in the log.
+#[tauri::command]
+pub fn day_sheet_dismiss(app: AppHandle, state: State<'_, StateRuntime>) -> DaySheetState {
+    let (now_ms, tasks_total) = day_sheet_now(&app, &state);
+    let next =
+        app.state::<DaySheetRuntime>()
+            .dismiss_pending(&app, now_ms, tasks_total);
+    emit_day_sheet(&app, &next);
+    next
+}
+
+#[tauri::command]
+pub fn day_sheet_settings_set(
+    app: AppHandle,
+    state: State<'_, StateRuntime>,
+    settings: DaySheetSettings,
+) -> DaySheetState {
+    app.state::<DaySheetRuntime>().update_settings(&app, settings);
+    let (now_ms, tasks_total) = day_sheet_now(&app, &state);
+    let next =
+        app.state::<DaySheetRuntime>()
+            .pending_state(&app, now_ms, tasks_total);
+    emit_day_sheet(&app, &next);
+    next
 }
 
 /* ── usage ── */

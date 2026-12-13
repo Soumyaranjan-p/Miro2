@@ -8,7 +8,9 @@ import {
   setUsageSettings,
 } from "../../ipc/client";
 import { mockUsageSettings } from "../../ipc/mock";
-import type { UsageSettings } from "../../ipc/types";
+import { useModel } from "../../app/model";
+import type { DaySheetSettings, UsageSettings } from "../../ipc/types";
+import { MinusIcon, PlusIcon } from "../../ui/icons";
 import { ISLAND_CONFIG } from "../islandConfig";
 import { PROVIDER_NAMES } from "./UsagePage";
 
@@ -22,6 +24,46 @@ const HIDE_SPEEDS = [
   { label: "Normal", ms: ISLAND_CONFIG.hideDelay },
   { label: "Slow", ms: 1500 },
 ];
+
+function hourLabel(hour: number): string {
+  return `${String(hour).padStart(2, "0")}:00`;
+}
+
+function Stepper({
+  label,
+  value,
+  disabled,
+  onStep,
+}: {
+  label: string;
+  value: string;
+  disabled?: boolean;
+  onStep: (delta: number) => void;
+}) {
+  return (
+    <div className="stepper" role="group" aria-label={label}>
+      <button
+        type="button"
+        className="stepper-key"
+        aria-label={`${label} decrease`}
+        disabled={disabled}
+        onClick={() => onStep(-1)}
+      >
+        <MinusIcon width={11} height={11} aria-hidden="true" />
+      </button>
+      <span className="stepper-value tnum">{value}</span>
+      <button
+        type="button"
+        className="stepper-key"
+        aria-label={`${label} increase`}
+        disabled={disabled}
+        onClick={() => onStep(1)}
+      >
+        <PlusIcon width={11} height={11} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
 
 function Switch({
   label,
@@ -45,6 +87,7 @@ function Switch({
 }
 
 export function SettingsPage() {
+  const { daySheet, saveDaySheetSettings } = useModel();
   const [hideOnFullscreen, setHideOnFullscreen] = useState(true);
   const [autoHideDelayMs, setAutoHideDelayMs] = useState<number>(
     ISLAND_CONFIG.hideDelay,
@@ -99,6 +142,23 @@ export function SettingsPage() {
     void notchPrefsSet(next, autoHideDelayMs);
   };
 
+  const sheetSettings: DaySheetSettings = daySheet.settings;
+  const saveSheet = (next: DaySheetSettings) => saveDaySheetSettings(next);
+  const stepCutoff = (delta: number) =>
+    saveSheet({
+      ...sheetSettings,
+      cutoffHour: (sheetSettings.cutoffHour + delta + 24) % 24,
+    });
+  const stepShowTime = (delta: number) => {
+    const current = Number(sheetSettings.showTime.slice(0, 2)) || 22;
+    const minute = sheetSettings.showTime.slice(3, 5) || "00";
+    const hour = (current + delta + 24) % 24;
+    saveSheet({
+      ...sheetSettings,
+      showTime: `${String(hour).padStart(2, "0")}:${minute}`,
+    });
+  };
+
   return (
     <div className="page settings-page">
       <div className="settings-grid">
@@ -128,6 +188,43 @@ export function SettingsPage() {
                 </button>
               ))}
             </div>
+          </div>
+        </section>
+
+        <section
+          className="settings-group settings-daysheet"
+          aria-labelledby="settings-day-sheet"
+        >
+          <p className="settings-heading" id="settings-day-sheet">
+            Day Sheet
+          </p>
+          <div className="settings-row">
+            <span className="settings-label">End-of-day card</span>
+            <Switch
+              label="End-of-day card"
+              checked={sheetSettings.enabled}
+              onChange={() =>
+                saveSheet({ ...sheetSettings, enabled: !sheetSettings.enabled })
+              }
+            />
+          </div>
+          <div className="settings-row">
+            <span className="settings-label">Day ends</span>
+            <Stepper
+              label="Day ends"
+              value={hourLabel(sheetSettings.cutoffHour)}
+              disabled={!sheetSettings.enabled}
+              onStep={stepCutoff}
+            />
+          </div>
+          <div className="settings-row">
+            <span className="settings-label">Shows at</span>
+            <Stepper
+              label="Shows at"
+              value={sheetSettings.showTime}
+              disabled={!sheetSettings.enabled}
+              onStep={stepShowTime}
+            />
           </div>
         </section>
 

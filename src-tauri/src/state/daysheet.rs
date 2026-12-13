@@ -3,17 +3,22 @@
 //! `cutoffHour` local time to the next `cutoffHour`; metrics are `None`
 //! until observed, never silently zero. Local only, in `day-sheet.json`
 //! next to `state.json`, written with the same write-then-rename guard.
+//!
+//! Format history: v1 stored Claude tokens as one total; v2 split them by
+//! kind; v3 added the per-day `tasksTotal` snapshot. A format change
+//! always migrates existing records (see `load_file`): the original file
+//! is backed up first and records are never reset.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use chrono::{DateTime, Local, NaiveDate, TimeZone};
+use chrono::{DateTime, Local, NaiveDate, TimeZone, Timelike};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 /// Days of history kept; older records are pruned on save.
 pub const RETAIN_DAYS: i64 = 90;
 const DEFAULT_CUTOFF_HOUR: u32 = 4;
@@ -104,6 +109,9 @@ pub struct DayRecord {
     pub focus_rounds: Option<u32>,
     pub water_ml: Option<u32>,
     pub tasks_done: Option<u32>,
+    /// List size when the day's card was computed (v3). `None` until a
+    /// card snapshots it; days from before v3 stay unknown, never guessed.
+    pub tasks_total: Option<u32>,
     /// `None` until at least one Claude entry falls on this sheet day.
     pub claude_tokens: Option<ClaudeTokens>,
     pub tracks_played: Option<u32>,
@@ -311,13 +319,103 @@ pub fn load(app: &AppHandle) -> DaySheetFile {
     }
 }
 
+/// Copy the log aside before any rewrite of it (`day-sheet.json.v2.bak`
+/// for a v2 original). The first backup wins: a later partial migration
+/// must never overwrite the only pristine copy.
+fn backup_before_rewrite(path: &std::path::Path, suffix: &str) {
+    let backup = path.with_extension(format!("json.{suffix}.bak"));
+    if backup.exists() {
+        return;
+    }
+    if let Err(error) = fs::copy(path, &backup) {
+        eprintln!("[day-sheet] backup failed: {error}");
+    }
+}
+
+/// v1 to v2: a numeric `claudeTokens` total becomes a split record with
+/// the total preserved under `input`, so `total()` still reads the same.
+fn migrate_v1_to_v2(mut value: serde_json::Value) -> serde_json::Value {
+    value["version"] = serde_json::json!(2);
+    if let Some(days) = value.get_mut("days").and_then(serde_json::Value::as_array_mut) {
+        for day in days {
+            let total = day.get("claudeTokens").and_then(serde_json::Value::as_u64);
+            if let Some(total) = total {
+                day["claudeTokens"] = serde_json::json!({
+                    "input": total,
+                    "output": 0,
+                    "cacheCreation": 0,
+                    "cacheRead": 0,
+                });
+            }
+        }
+    }
+    value
+}
+
+/// v2 to v3: add `tasksTotal` as unknown. Past totals were never
+/// snapshotted, and inventing one now would fabricate data.
+fn migrate_v2_to_v3(mut value: serde_json::Value) -> serde_json::Value {
+    value["version"] = serde_json::json!(FORMAT_VERSION);
+    if let Some(days) = value.get_mut("days").and_then(serde_json::Value::as_array_mut) {
+        for day in days {
+            if day.get("tasksTotal").is_none() {
+                day["tasksTotal"] = serde_json::Value::Null;
+            }
+        }
+    }
+    value
+}
+
+fn migrate_to_current(mut value: serde_json::Value, from: u32) -> serde_json::Value {
+    let mut version = from;
+    while version < FORMAT_VERSION {
+        value = match version {
+            1 => migrate_v1_to_v2(value),
+            2 => migrate_v2_to_v3(value),
+            _ => break,
+        };
+        version += 1;
+    }
+    value
+}
+
+/// Load the log, migrating older formats in place. Migration backs the
+/// original file up first (`<name>.json.v<from>.bak` beside it), rewrites
+/// the log at the current version, and preserves every record; a format
+/// change must never reset history. Unreadable files are backed up as
+/// `.corrupt.bak` and load as empty in memory only, so the original
+/// bytes survive on disk for inspection.
 pub fn load_file(path: &std::path::Path) -> DaySheetFile {
-    let parsed = fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<DaySheetFile>(&text).ok());
-    match parsed {
-        Some(file) if file.version == FORMAT_VERSION => file,
-        _ => DaySheetFile::default(),
+    let Ok(text) = fs::read_to_string(path) else {
+        return DaySheetFile::default();
+    };
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        backup_before_rewrite(path, "corrupt");
+        return DaySheetFile::default();
+    };
+    let from = value
+        .get("version")
+        .and_then(serde_json::Value::as_u64)
+        .map(|version| version as u32);
+    match from {
+        Some(version) if version == FORMAT_VERSION => {
+            serde_json::from_value(value).unwrap_or_default()
+        }
+        Some(version) if version < FORMAT_VERSION => {
+            backup_before_rewrite(path, &format!("v{version}"));
+            value = migrate_to_current(value, version);
+            let file: DaySheetFile = serde_json::from_value(value).unwrap_or_default();
+            if let Err(error) = save_file(path, &file) {
+                eprintln!("[day-sheet] migrated log save failed: {error}");
+            }
+            file
+        }
+        // Newer than this build, or no version at all: keep the file
+        // untouched on disk and start empty in memory.
+        _ => {
+            backup_before_rewrite(path, "unknown-version");
+            DaySheetFile::default()
+        }
     }
 }
 
@@ -449,6 +547,308 @@ impl DaySheetRuntime {
     pub fn record_track_play(&self, app: &AppHandle, at_ms: i64) {
         self.update(app, at_ms, |file, day| apply_track_play(file, day));
     }
+}
+
+/* ── card payload ── */
+
+/// Per-metric averages over previous days that have data. `None` means
+/// fewer than 3 such days: the comparison stays hidden.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DaySheetAverages {
+    pub focus_ms: Option<f64>,
+    pub focus_rounds: Option<f64>,
+    pub water_ml: Option<f64>,
+    pub tasks_done: Option<f64>,
+    /// Daily Claude totals (sum of the four kinds), not split averages.
+    pub claude_tokens: Option<f64>,
+    pub tracks_played: Option<f64>,
+}
+
+/// Everything the end-of-day card renders for one sheet day. The single
+/// Claude figure is `claude_total` (all four kinds summed, matching the
+/// Usage page); the split rides along for a possible detail line.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DaySheetCard {
+    pub date: String,
+    /// True while this sheet day is still running: label it "so far".
+    pub is_current_day: bool,
+    pub focus_ms: Option<u64>,
+    pub focus_rounds: Option<u32>,
+    pub water_ml: Option<u32>,
+    pub tasks_done: Option<u32>,
+    pub tasks_total: Option<u32>,
+    pub claude_tokens: Option<ClaudeTokens>,
+    pub claude_total: Option<u64>,
+    pub tracks_played: Option<u32>,
+    pub averages: DaySheetAverages,
+    pub consistency_active: u32,
+    /// Days counted: 7 normally, fewer in the first week since install.
+    pub consistency_total: u32,
+    /// One entry per counted day, oldest first: active or not. Drawn as
+    /// dots next to the consistency sentence.
+    pub consistency_days: Vec<bool>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DaySheetState {
+    pub settings: DaySheetSettings,
+    pub card: Option<DaySheetCard>,
+}
+
+fn parse_show_minutes(show_time: &str) -> Option<u32> {
+    let (hour, minute) = show_time.split_once(':')?;
+    let hour: u32 = hour.parse().ok()?;
+    let minute: u32 = minute.parse().ok()?;
+    if hour > 23 || minute > 59 {
+        return None;
+    }
+    Some(hour * 60 + minute)
+}
+
+fn shift_day(date: &str, days: i64) -> Option<String> {
+    let parsed = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
+    Some((parsed + chrono::Duration::days(days)).format("%Y-%m-%d").to_string())
+}
+
+/// Minutes since local midnight at `at_ms`, for the show-time check.
+fn local_minutes(at_ms: i64) -> u32 {
+    let fallback = Local::now();
+    let time = match Local.timestamp_millis_opt(at_ms) {
+        chrono::LocalResult::Single(time) => time,
+        chrono::LocalResult::Ambiguous(first, _) => first,
+        chrono::LocalResult::None => fallback,
+    };
+    time.hour() * 60 + time.minute()
+}
+
+/// Mean of the metric over the most recent 7 days before `target` that
+/// have it; `None` when fewer than 3 such days exist.
+fn average_prev(
+    file: &DaySheetFile,
+    target: &str,
+    pick: impl Fn(&DayRecord) -> Option<f64>,
+) -> Option<f64> {
+    let mut days: Vec<&DayRecord> = file.days.iter().filter(|r| r.date.as_str() < target).collect();
+    days.sort_by(|a, b| b.date.cmp(&a.date));
+    let values: Vec<f64> = days.iter().filter_map(|record| pick(record)).take(7).collect();
+    if values.len() < 3 {
+        return None;
+    }
+    Some(values.iter().sum::<f64>() / values.len() as f64)
+}
+
+/// Active days in the window ending on `target`. The window starts at
+/// install in the first week, so day two reads "of 3 days", not "of 7".
+fn consistency(file: &DaySheetFile, target: &str) -> (u32, u32, Vec<bool>) {
+    let Ok(end) = NaiveDate::parse_from_str(target, "%Y-%m-%d") else {
+        return (0, 0, Vec::new());
+    };
+    let week_start = end - chrono::Duration::days(6);
+    let installed = file
+        .installed_on
+        .as_deref()
+        .and_then(|date| NaiveDate::parse_from_str(date, "%Y-%m-%d").ok());
+    let start = match installed {
+        Some(installed) if installed > week_start && installed <= end => installed,
+        _ => week_start,
+    };
+    let total = (end - start).num_days() + 1;
+    let mut days = Vec::with_capacity(total as usize);
+    for offset in 0..total {
+        let date = (start + chrono::Duration::days(offset)).format("%Y-%m-%d").to_string();
+        days.push(file.days.iter().find(|r| r.date == date).is_some_and(|record| {
+            record.focus_rounds.unwrap_or(0) > 0 || record.tasks_done.unwrap_or(0) > 0
+        }));
+    }
+    let active = days.iter().filter(|day| **day).count();
+    (active as u32, total as u32, days)
+}
+
+/// Which sheet day's card is due, if any. After the show time the
+/// current day is due (shown "so far"); before it, the last completed
+/// day is due. A dismissed or record-less day is never due again.
+pub fn pending_target_day(
+    file: &DaySheetFile,
+    current_day: &str,
+    now_minutes: u32,
+) -> Option<String> {
+    if !file.settings.enabled {
+        return None;
+    }
+    let dismissed = file.dismissed_date.as_deref().unwrap_or("");
+    let eligible = |date: &str| {
+        date > dismissed && file.days.iter().any(|record| record.date == date)
+    };
+    let show = parse_show_minutes(&file.settings.show_time).unwrap_or(22 * 60);
+    if now_minutes >= show && eligible(current_day) {
+        return Some(current_day.to_string());
+    }
+    let previous = shift_day(current_day, -1)?;
+    eligible(&previous).then(|| previous)
+}
+
+pub fn build_card(
+    file: &DaySheetFile,
+    target: &str,
+    current_day: &str,
+    tasks_total_now: Option<u32>,
+) -> DaySheetCard {
+    let bare = DayRecord::bare(target);
+    let record = file.days.iter().find(|r| r.date == target).unwrap_or(&bare);
+    let (consistency_active, consistency_total, consistency_days) =
+        consistency(file, target);
+    DaySheetCard {
+        date: target.to_string(),
+        is_current_day: target == current_day,
+        focus_ms: record.focus_ms,
+        focus_rounds: record.focus_rounds,
+        water_ml: record.water_ml,
+        tasks_done: record.tasks_done,
+        tasks_total: record.tasks_total.or(tasks_total_now),
+        claude_tokens: record.claude_tokens,
+        claude_total: record.claude_tokens.map(|tokens| tokens.total()),
+        tracks_played: record.tracks_played,
+        averages: DaySheetAverages {
+            focus_ms: average_prev(file, target, |r| r.focus_ms.map(|v| v as f64)),
+            focus_rounds: average_prev(file, target, |r| r.focus_rounds.map(|v| v as f64)),
+            water_ml: average_prev(file, target, |r| r.water_ml.map(|v| v as f64)),
+            tasks_done: average_prev(file, target, |r| r.tasks_done.map(|v| v as f64)),
+            claude_tokens: average_prev(file, target, |r| {
+                r.claude_tokens.map(|tokens| tokens.total() as f64)
+            }),
+            tracks_played: average_prev(file, target, |r| r.tracks_played.map(|v| v as f64)),
+        },
+        consistency_active,
+        consistency_total,
+        consistency_days,
+    }
+}
+
+impl DaySheetRuntime {
+    /// Current settings plus the due card, if any. Ensures today exists
+    /// as observed, and snapshots `tasksTotal` into a completed day's
+    /// record on first computation (the current day always reads live).
+    pub fn pending_state(
+        &self,
+        app: &AppHandle,
+        now_ms: i64,
+        tasks_total_now: Option<u32>,
+    ) -> DaySheetState {
+        let (state, to_save) = {
+            let mut inner = self.inner.lock().expect("day sheet mutex");
+            let current_day =
+                sheet_day_key_local(now_ms, inner.settings.cutoff_hour.min(23));
+            let existed = inner.days.iter().any(|r| r.date == current_day);
+            let installed_before = inner.installed_on.is_some();
+            ensure_current_day(&mut inner, &current_day);
+            let target = pending_target_day(&inner, &current_day, local_minutes(now_ms));
+            let mut dirty = !existed || !installed_before;
+            if let (Some(day), Some(total)) = (&target, tasks_total_now) {
+                if day.as_str() != current_day.as_str() {
+                    if let Some(record) = inner.days.iter_mut().find(|r| &r.date == day) {
+                        if record.tasks_total.is_none() {
+                            record.tasks_total = Some(total);
+                            dirty = true;
+                        }
+                    }
+                }
+            }
+            let card = target
+                .as_ref()
+                .map(|day| build_card(&inner, day, &current_day, tasks_total_now));
+            let state = DaySheetState {
+                settings: inner.settings.clone(),
+                card,
+            };
+            (state, dirty.then(|| inner.clone()))
+        };
+        if let Some(file) = to_save {
+            self.save(app, &file);
+        }
+        state
+    }
+
+    /// Dismiss the due card for its day; it never shows again.
+    pub fn dismiss_pending(
+        &self,
+        app: &AppHandle,
+        now_ms: i64,
+        tasks_total_now: Option<u32>,
+    ) -> DaySheetState {
+        {
+            let mut inner = self.inner.lock().expect("day sheet mutex");
+            let current_day =
+                sheet_day_key_local(now_ms, inner.settings.cutoff_hour.min(23));
+            ensure_current_day(&mut inner, &current_day);
+            if let Some(target) =
+                pending_target_day(&inner, &current_day, local_minutes(now_ms))
+            {
+                inner.dismissed_date = Some(target);
+            }
+            let file = inner.clone();
+            drop(inner);
+            self.save(app, &file);
+        }
+        self.pending_state(app, now_ms, tasks_total_now)
+    }
+
+    /// Validate and persist settings; an invalid show time keeps the old one.
+    pub fn update_settings(
+        &self,
+        app: &AppHandle,
+        settings: DaySheetSettings,
+    ) -> DaySheetSettings {
+        let (saved, file) = {
+            let mut inner = self.inner.lock().expect("day sheet mutex");
+            let validated = DaySheetSettings {
+                enabled: settings.enabled,
+                cutoff_hour: settings.cutoff_hour.min(23),
+                show_time: if parse_show_minutes(&settings.show_time).is_some() {
+                    settings.show_time.clone()
+                } else {
+                    inner.settings.show_time.clone()
+                },
+            };
+            inner.settings = validated.clone();
+            (validated, inner.clone())
+        };
+        self.save(app, &file);
+        saved
+    }
+}
+
+/// Due-check ticker, same named-thread pattern as the usage poll: every
+/// 30 s it recomputes the pending state and emits `daysheet:update`
+/// when anything about it changed (due, dismissed, settings, numbers).
+pub fn spawn(app: AppHandle) {
+    std::thread::Builder::new()
+        .name(String::from("miro-day-sheet"))
+        .spawn(move || {
+            let mut last_signature = String::new();
+            loop {
+                if let (Some(runtime), Some(state_runtime)) = (
+                    app.try_state::<DaySheetRuntime>(),
+                    app.try_state::<crate::state::StateRuntime>(),
+                ) {
+                    let tasks_total = state_runtime.snapshot(&app).0.todo.len() as u32;
+                    let state = runtime.pending_state(
+                        &app,
+                        crate::focus::now_ms() as i64,
+                        Some(tasks_total),
+                    );
+                    let signature = format!("{state:?}");
+                    if signature != last_signature {
+                        let _ = app.emit("daysheet:update", state);
+                        last_signature = signature;
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_secs(30));
+            }
+        })
+        .expect("failed to start the day sheet thread");
 }
 
 /* ── track play detector ── */
@@ -584,6 +984,15 @@ mod tests {
         file.days.iter().find(|record| record.date == date).expect("day")
     }
 
+    fn tokens(input: u64, output: u64, cache_creation: u64, cache_read: u64) -> ClaudeTokens {
+        ClaudeTokens {
+            input,
+            output,
+            cache_creation,
+            cache_read,
+        }
+    }
+
     #[test]
     fn cutoff_splits_the_night_at_4am_by_default() {
         // 03:59 at offset 0 belongs to the previous sheet day.
@@ -628,11 +1037,18 @@ mod tests {
         apply_claude_totals(
             &mut file,
             "2026-01-15",
-            &BTreeMap::from([(String::from("2026-01-10"), 42_000)]),
+            &BTreeMap::from([(
+                String::from("2026-01-10"),
+                tokens(10_000, 2_000, 5_000, 25_000),
+            )]),
             true,
         );
         let past = day(&file, "2026-01-10");
-        assert_eq!(past.claude_tokens, Some(42_000));
+        assert_eq!(
+            past.claude_tokens,
+            Some(tokens(10_000, 2_000, 5_000, 25_000))
+        );
+        assert_eq!(past.claude_tokens.expect("known").total(), 42_000);
         // A day reconstructed from Claude logs alone knows nothing else.
         assert_eq!(past.focus_rounds, None);
         assert_eq!(past.water_ml, None);
@@ -667,33 +1083,69 @@ mod tests {
     fn claude_totals_freeze_past_days_and_ignore_empty_polls() {
         let mut file = DaySheetFile::default();
         let sums = BTreeMap::from([
-            (String::from("2026-01-14"), 10_000),
-            (String::from("2026-01-15"), 500),
+            (String::from("2026-01-14"), tokens(4_000, 1_000, 2_000, 3_000)),
+            (String::from("2026-01-15"), tokens(200, 100, 50, 150)),
         ]);
         apply_claude_totals(&mut file, "2026-01-15", &sums, true);
-        assert_eq!(day(&file, "2026-01-14").claude_tokens, Some(10_000));
-        assert_eq!(day(&file, "2026-01-15").claude_tokens, Some(500));
+        assert_eq!(
+            day(&file, "2026-01-14").claude_tokens,
+            Some(tokens(4_000, 1_000, 2_000, 3_000))
+        );
+        assert_eq!(
+            day(&file, "2026-01-15").claude_tokens,
+            Some(tokens(200, 100, 50, 150))
+        );
 
         // A later poll with different sums cannot rewrite the frozen day,
-        // and the current day never shrinks when files disappear.
+        // and the current day never shrinks per kind when files vanish.
         let changed = BTreeMap::from([
-            (String::from("2026-01-14"), 99_000),
-            (String::from("2026-01-15"), 100),
+            (String::from("2026-01-14"), tokens(99_000, 0, 0, 0)),
+            (String::from("2026-01-15"), tokens(100, 500, 0, 0)),
         ]);
         apply_claude_totals(&mut file, "2026-01-15", &changed, true);
-        assert_eq!(day(&file, "2026-01-14").claude_tokens, Some(10_000));
-        assert_eq!(day(&file, "2026-01-15").claude_tokens, Some(500));
+        assert_eq!(
+            day(&file, "2026-01-14").claude_tokens,
+            Some(tokens(4_000, 1_000, 2_000, 3_000))
+        );
+        assert_eq!(
+            day(&file, "2026-01-15").claude_tokens,
+            Some(tokens(200, 500, 50, 150))
+        );
 
         // No entries at all (logs deleted, provider gone) stays unknown
         // rather than overwriting a saved total with zero.
         let mut fresh = DaySheetFile::default();
         apply_claude_totals(&mut fresh, "2026-01-15", &BTreeMap::new(), false);
         assert!(fresh.days.is_empty());
+    }
 
-        // Entries with entries present but none today mean a known zero.
-        let past_only = BTreeMap::from([(String::from("2026-01-14"), 7_000)]);
-        apply_claude_totals(&mut fresh, "2026-01-15", &past_only, true);
-        assert_eq!(day(&fresh, "2026-01-15").claude_tokens, Some(0));
+    #[test]
+    fn claude_stays_unknown_until_today_has_an_entry() {
+        let mut file = DaySheetFile::default();
+        ensure_current_day(&mut file, "2026-01-15");
+
+        // A poll whose entries all fall on past days: today is still
+        // unknown, not a known zero.
+        let past_only = BTreeMap::from([(
+            String::from("2026-01-14"),
+            tokens(1_000, 500, 0, 0),
+        )]);
+        apply_claude_totals(&mut file, "2026-01-15", &past_only, true);
+        assert_eq!(day(&file, "2026-01-15").claude_tokens, None);
+
+        // Provider missing or disabled means no poll happens at all;
+        // the empty-poll form of that leaves today unknown too.
+        apply_claude_totals(&mut file, "2026-01-15", &BTreeMap::new(), false);
+        assert_eq!(day(&file, "2026-01-15").claude_tokens, None);
+
+        // The first entry today, even a zero-token one, makes today
+        // known: the sum over today's entries is a real measurement.
+        let today = BTreeMap::from([(String::from("2026-01-15"), tokens(0, 0, 0, 0))]);
+        apply_claude_totals(&mut file, "2026-01-15", &today, true);
+        assert_eq!(
+            day(&file, "2026-01-15").claude_tokens,
+            Some(tokens(0, 0, 0, 0))
+        );
     }
 
     #[test]
@@ -725,6 +1177,198 @@ mod tests {
         let text = fs::read_to_string(&path).expect("written file");
         eprintln!("[day-sheet demo]\n{text}");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v2_log_migrates_to_current_preserving_real_data() {
+        let dir = std::env::temp_dir().join(format!(
+            "miro-day-sheet-migrate-test-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("day-sheet.json");
+        let v2 = r#"{
+  "version": 2,
+  "installedOn": "2026-01-10",
+  "settings": { "enabled": true, "cutoffHour": 4, "showTime": "22:00" },
+  "days": [
+    {
+      "date": "2026-01-11",
+      "focusMs": 3000000,
+      "focusRounds": 2,
+      "waterMl": 1250,
+      "tasksDone": 3,
+      "claudeTokens": { "input": 12000, "output": 4000, "cacheCreation": 1000, "cacheRead": 30000 },
+      "tracksPlayed": 9,
+      "claudeFrozen": true
+    },
+    {
+      "date": "2026-01-12",
+      "focusMs": 1500000,
+      "focusRounds": 1,
+      "waterMl": 250,
+      "tasksDone": 1,
+      "claudeTokens": { "input": 500, "output": 250, "cacheCreation": 0, "cacheRead": 750 },
+      "tracksPlayed": 2,
+      "claudeFrozen": false
+    }
+  ],
+  "lastTrackKey": "brave|Slow Arc|Hospitality",
+  "lastTrackCounted": true,
+  "dismissedDate": "2026-01-11"
+}"#;
+        fs::write(&path, v2).expect("write v2 fixture");
+
+        let loaded = load_file(&path);
+
+        // Every record and setting survived; only the new field is unknown.
+        assert_eq!(loaded.version, FORMAT_VERSION);
+        assert_eq!(loaded.installed_on.as_deref(), Some("2026-01-10"));
+        assert_eq!(loaded.settings.cutoff_hour, 4);
+        assert_eq!(loaded.days.len(), 2);
+        let first = day(&loaded, "2026-01-11");
+        assert_eq!(first.focus_ms, Some(3_000_000));
+        assert_eq!(first.focus_rounds, Some(2));
+        assert_eq!(first.water_ml, Some(1_250));
+        assert_eq!(first.tasks_done, Some(3));
+        assert_eq!(first.tasks_total, None);
+        assert_eq!(
+            first.claude_tokens,
+            Some(tokens(12_000, 4_000, 1_000, 30_000))
+        );
+        assert_eq!(first.tracks_played, Some(9));
+        assert!(first.claude_frozen);
+        let second = day(&loaded, "2026-01-12");
+        assert_eq!(second.claude_tokens, Some(tokens(500, 250, 0, 750)));
+        assert!(!second.claude_frozen);
+        assert_eq!(loaded.last_track_key.as_deref(), Some("brave|Slow Arc|Hospitality"));
+        assert!(loaded.last_track_counted);
+        assert_eq!(loaded.dismissed_date.as_deref(), Some("2026-01-11"));
+
+        // The original bytes were backed up before the rewrite, and the
+        // file on disk is now the current version with the same records.
+        let backup = path.with_extension("json.v2.bak");
+        assert_eq!(fs::read_to_string(&backup).expect("backup"), v2);
+        let on_disk: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).expect("migrated")).expect("json");
+        assert_eq!(on_disk["version"], FORMAT_VERSION);
+        assert_eq!(on_disk["days"].as_array().expect("days").len(), 2);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v1_log_migrates_through_v2_without_losing_totals() {
+        let dir = std::env::temp_dir().join(format!(
+            "miro-day-sheet-migrate-v1-test-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("day-sheet.json");
+        fs::write(
+            &path,
+            r#"{"version":1,"installedOn":"2026-01-10","settings":{"enabled":true,"cutoffHour":4,"showTime":"22:00"},"days":[{"date":"2026-01-11","focusMs":1500000,"focusRounds":1,"waterMl":null,"tasksDone":2,"claudeTokens":42000,"tracksPlayed":3,"claudeFrozen":true}],"lastTrackKey":null,"lastTrackCounted":false,"dismissedDate":null}"#,
+        )
+        .expect("write v1 fixture");
+
+        let loaded = load_file(&path);
+        let record = day(&loaded, "2026-01-11");
+        assert_eq!(record.focus_rounds, Some(1));
+        assert_eq!(record.tasks_done, Some(2));
+        assert_eq!(record.tasks_total, None);
+        // The v1 total survives as the migrated split's total.
+        assert_eq!(record.claude_tokens.expect("known").total(), 42_000);
+        assert!(record.claude_frozen);
+        assert!(path.with_extension("json.v1.bak").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn seeded_file() -> DaySheetFile {
+        let mut file = DaySheetFile::default();
+        file.installed_on = Some(String::from("2026-01-05"));
+        // Three earlier days with focus minutes, two with water.
+        for (date, minutes, water) in [
+            ("2026-01-09", 60, Some(1_000)),
+            ("2026-01-10", 120, Some(2_000)),
+            ("2026-01-11", 180, None),
+        ] {
+            apply_focus(&mut file, date, minutes * 60_000);
+            if let Some(ml) = water {
+                apply_water(&mut file, date, i64::from(ml));
+            }
+        }
+        apply_claude_totals(
+            &mut file,
+            "2026-01-12",
+            &BTreeMap::from([(
+                String::from("2026-01-11"),
+                tokens(1_000, 1_000, 1_000, 1_000),
+            )]),
+            true,
+        );
+        file
+    }
+
+    #[test]
+    fn card_averages_hide_below_three_days_and_use_claude_totals() {
+        let mut file = seeded_file();
+        ensure_current_day(&mut file, "2026-01-12");
+        let card = build_card(&file, "2026-01-12", "2026-01-12", Some(6));
+        assert!(card.is_current_day);
+        assert_eq!(card.tasks_total, Some(6));
+        assert_eq!(card.averages.focus_ms, Some(120.0 * 60_000.0));
+        // Only two days have water: comparison hidden.
+        assert_eq!(card.averages.water_ml, None);
+        // One Claude day is not enough either.
+        assert_eq!(card.averages.claude_tokens, None);
+
+        let past = build_card(&file, "2026-01-11", "2026-01-12", Some(6));
+        assert!(!past.is_current_day);
+        assert_eq!(past.claude_total, Some(4_000));
+        assert_eq!(past.claude_tokens, Some(tokens(1_000, 1_000, 1_000, 1_000)));
+    }
+
+    #[test]
+    fn consistency_counts_from_install_in_the_first_week() {
+        let mut file = DaySheetFile::default();
+        file.installed_on = Some(String::from("2026-01-10"));
+        apply_task_completed(&mut file, "2026-01-10");
+        ensure_current_day(&mut file, "2026-01-11");
+        apply_focus(&mut file, "2026-01-12", 25 * 60_000);
+        let card = build_card(&file, "2026-01-12", "2026-01-12", None);
+        assert_eq!((card.consistency_active, card.consistency_total), (2, 3));
+        assert_eq!(card.consistency_days, [true, false, true]);
+
+        // Past the first week the window is the full 7 days.
+        let later = build_card(&file, "2026-01-20", "2026-01-20", None);
+        assert_eq!((later.consistency_active, later.consistency_total), (0, 7));
+        assert_eq!(later.consistency_days, [false; 7]);
+    }
+
+    #[test]
+    fn pending_target_follows_show_time_and_dismissal() {
+        let mut file = seeded_file();
+        ensure_current_day(&mut file, "2026-01-12");
+        // Before show time: last completed day. At show time: today.
+        assert_eq!(
+            pending_target_day(&file, "2026-01-12", 21 * 60).as_deref(),
+            Some("2026-01-11")
+        );
+        assert_eq!(
+            pending_target_day(&file, "2026-01-12", 22 * 60).as_deref(),
+            Some("2026-01-12")
+        );
+        // Dismissing today suppresses both candidates.
+        file.dismissed_date = Some(String::from("2026-01-12"));
+        assert_eq!(pending_target_day(&file, "2026-01-12", 22 * 60), None);
+        // Disabled means never due.
+        file.dismissed_date = None;
+        file.settings.enabled = false;
+        assert_eq!(pending_target_day(&file, "2026-01-12", 23 * 60), None);
+        // No record for yesterday means nothing to show for it.
+        file.settings.enabled = true;
+        let mut sparse = DaySheetFile::default();
+        ensure_current_day(&mut sparse, "2026-01-12");
+        assert_eq!(pending_target_day(&sparse, "2026-01-12", 10 * 60), None);
     }
 
     fn obs<'a>(key: &'a str, playing: bool, position_ms: u64, duration_ms: u64) -> TrackObservation<'a> {

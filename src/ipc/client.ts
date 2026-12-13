@@ -2,10 +2,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 
-import { createMockSnapshot, mockUsageSettings } from "./mock";
+import { createMockSnapshot, mockDaySheetState, mockUsageSettings } from "./mock";
 import type {
   AppSnapshot,
   BluetoothState,
+  DaySheetSettings,
+  DaySheetState,
   FocusState,
   MediaAction,
   MediaState,
@@ -175,6 +177,30 @@ export async function getUsageSettings(): Promise<UsageSettings> {
 export async function setUsageSettings(settings: UsageSettings): Promise<void> {
   if (!isTauri) return;
   await invoke("usage_settings_set", { settings });
+}
+
+export async function getDaySheet(): Promise<DaySheetState> {
+  if (!isTauri) return mockDaySheetState();
+  return invoke<DaySheetState>("day_sheet_get");
+}
+
+export async function dismissDaySheet(): Promise<DaySheetState> {
+  if (!isTauri) return mockDaySheetState(null);
+  return invoke<DaySheetState>("day_sheet_dismiss");
+}
+
+export async function setDaySheetSettings(
+  settings: DaySheetSettings,
+): Promise<DaySheetState> {
+  if (!isTauri) return mockDaySheetState(undefined, settings);
+  return invoke<DaySheetState>("day_sheet_settings_set", { settings });
+}
+
+export function onDaySheetUpdate(
+  handler: (state: DaySheetState) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return Promise.resolve(() => {});
+  return listen<DaySheetState>("daysheet:update", (event) => handler(event.payload));
 }
 
 /* Preview sources for the System page and transient states live in mock.ts;

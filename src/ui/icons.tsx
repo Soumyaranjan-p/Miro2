@@ -17,12 +17,14 @@ import {
   ListTodo,
   Link2,
   MemoryStick,
+  Minus,
   Music2,
   PanelsTopLeft,
   Pause,
   Pencil,
   Play,
   Plus,
+  Repeat,
   Settings2,
   SkipBack,
   SkipForward,
@@ -77,6 +79,8 @@ export const VolumeMutedIcon = miroIcon(VolumeX);
 export const VolumeLowIcon = miroIcon(Volume1);
 export const VolumeHighIcon = miroIcon(Volume2);
 export const PlusIcon = miroIcon(Plus);
+export const MinusIcon = miroIcon(Minus);
+export const RepeatIcon = miroIcon(Repeat);
 export const CloseIcon = miroIcon(X);
 export const UndoIcon = miroIcon(Undo2);
 export const PencilIcon = miroIcon(Pencil);

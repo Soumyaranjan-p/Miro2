@@ -11,6 +11,7 @@ lerna-debug.log*
 .claude/skills/
 .codex/
 .opencode/skills/
+.zcode/skills/
 # antislop installer wrote these routing files; reinstall to get them back
 AGENTS.md
 CLAUDE.md

@@ -39,6 +39,36 @@ export function formatLiters(ml: number): string {
   return (ml / 1000).toFixed(1);
 }
 
+/** Focus totals read as `1h 05m`, never a colon clock. */
+export function formatFocusMs(ms: number): string {
+  const totalMinutes = Math.max(0, Math.round(ms / 60_000));
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours > 0) {
+    return `${hours}h ${minutes.toString().padStart(2, "0")}m`;
+  }
+  return `${minutes}m`;
+}
+
+export function formatWaterMl(ml: number): string {
+  if (ml >= 1000) {
+    return `${(ml / 1000).toFixed(1).replace(/\.0$/, "")} L`;
+  }
+  return `${Math.round(ml)} ml`;
+}
+
+/** Token counts: raw below a thousand, then the K/M quota shape. */
+export function formatTokenCount(value: number): string {
+  if (value < 1000) return `${Math.round(value)}`;
+  return formatTokens(value);
+}
+
+/** Averages of counts: one decimal when it carries information. */
+export function formatCount(value: number): string {
+  const rounded = Math.round(value * 10) / 10;
+  return Number.isInteger(rounded) ? `${rounded}` : rounded.toFixed(1);
+}
+
 /** Quota sizes read as K/M; below a million nobody wants decimals. */
 export function formatTokens(value: number): string {
   if (value >= 1_000_000) {

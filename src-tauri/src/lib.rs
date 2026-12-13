@@ -149,6 +149,9 @@ pub fn run() {
             ipc::commands::shelf_open,
             ipc::commands::usage_settings_get,
             ipc::commands::usage_settings_set,
+            ipc::commands::day_sheet_get,
+            ipc::commands::day_sheet_dismiss,
+            ipc::commands::day_sheet_settings_set,
             ipc::commands::layout_apply,
             ipc::commands::layout_apply_debug,
             ipc::commands::layout_restore,
@@ -198,6 +201,7 @@ pub fn run() {
             app::notch::spawn(app.handle().clone());
             media::spawn(app.handle().clone(), rx);
             usage::spawn(app.handle().clone());
+            state::daysheet::spawn(app.handle().clone());
             system::spawn(app.handle().clone());
             power::spawn(app.handle().clone());
             bluetooth::spawn(app.handle().clone());

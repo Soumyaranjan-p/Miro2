@@ -5,13 +5,14 @@ import { ISLAND_CONFIG } from "./islandConfig";
 import { springPresets } from "../motion/spring";
 import { useSpringDriver } from "../motion/useSpring";
 import { notchExpand } from "../ipc/client";
+import { DaySheetCard } from "./DaySheetCard";
 import { Island } from "./Island";
 import { TransientLayer } from "./TransientLayer";
 import { VolumeHudFill } from "./VolumeHudFill";
 import { WifiHudPulse } from "./WifiHudPulse";
 
 export default function Notch() {
-  const { phase, isPreview, setPreviewPhase, snapshot, wifi } = useModel();
+  const { phase, isPreview, setPreviewPhase, snapshot, wifi, daySheet } = useModel();
   const hoverTimer = useRef(0);
   const leaveTimer = useRef(0);
 
@@ -58,6 +59,21 @@ export default function Notch() {
     },
     [],
   );
+
+  // A due Day Sheet card rises the notch once per day. Collapsing it by
+  // hand does not re-raise it: the same card date is never auto-shown
+  // twice. A hidden notch (fullscreen, hotkey) is never forced open;
+  // the card waits for the next natural expansion or launch.
+  const autoShownRef = useRef<string | null>(null);
+  const cardDate = daySheet.card?.date ?? null;
+  const cardIsCurrent = daySheet.card?.isCurrentDay ?? false;
+  useEffect(() => {
+    if (!cardDate || isPreview) return;
+    if (cardDate === autoShownRef.current) return;
+    if (phase !== "sliver" && phase !== "collapsed") return;
+    autoShownRef.current = cardDate;
+    void notchExpand();
+  }, [cardDate, cardIsCurrent, phase, isPreview]);
 
   if (phase === "hidden") return null;
 
@@ -109,7 +125,11 @@ export default function Notch() {
   };
 
   return (
-    <div className="notch-root" data-phase={phase}>
+    <div
+      className="notch-root"
+      data-phase={phase}
+      data-daysheet={daySheet.card && phase === "expanded" ? "true" : undefined}
+    >
       <div
         className="notch-shell"
         ref={bindShell}
@@ -118,6 +138,7 @@ export default function Notch() {
         onPointerDown={onPointerDown}
       >
         <Island />
+        {daySheet.card && phase === "expanded" && <DaySheetCard />}
         <TransientLayer />
         <VolumeHudFill
           level={snapshot?.volume.volume ?? 0}

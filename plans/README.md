@@ -8,8 +8,11 @@ Audit of the volume HUD motion in `src/notch/VolumeHudFill.tsx` against
 |---|---|---|---|---|
 | 001 | Gate the volume wave loop to when the HUD is visible | HIGH | Performance | DONE |
 | 002 | Keep a text fade under reduced motion | MEDIUM | Accessibility | DONE |
+| 003 | Day Sheet card motion refinement | MEDIUM | Missed opportunity | DONE |
 
 Recommended order: 001, then 002. No dependencies between them.
+Plan 003 is a separate Day Sheet audit (see its own file); no
+dependencies on 001/002.
 
 ## Vetted and rejected
 

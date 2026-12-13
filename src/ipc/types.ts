@@ -194,6 +194,58 @@ export interface UsageSettings {
   providers: Record<string, ProviderSetting>;
 }
 
+/** Mirrors `DaySheetSettings` in `src-tauri/src/state/daysheet.rs`. */
+export interface DaySheetSettings {
+  enabled: boolean;
+  /** Local hour the sheet day ends, 0 to 23. */
+  cutoffHour: number;
+  /** Local `HH:MM` the card is due. */
+  showTime: string;
+}
+
+/** Claude tokens for one day, split by kind. */
+export interface ClaudeTokens {
+  input: number;
+  output: number;
+  cacheCreation: number;
+  cacheRead: number;
+}
+
+/** Per-metric 7-day averages; null hides that metric's comparison. */
+export interface DaySheetAverages {
+  focusMs: number | null;
+  focusRounds: number | null;
+  waterMl: number | null;
+  tasksDone: number | null;
+  claudeTokens: number | null;
+  tracksPlayed: number | null;
+}
+
+/** One sheet day as the card renders it. Null metric means unknown. */
+export interface DaySheetCard {
+  date: string;
+  isCurrentDay: boolean;
+  focusMs: number | null;
+  focusRounds: number | null;
+  waterMl: number | null;
+  tasksDone: number | null;
+  tasksTotal: number | null;
+  claudeTokens: ClaudeTokens | null;
+  /** All four kinds summed: the card's single Claude figure. */
+  claudeTotal: number | null;
+  tracksPlayed: number | null;
+  averages: DaySheetAverages;
+  consistencyActive: number;
+  consistencyTotal: number;
+  /** One entry per counted day, oldest first (drawn as dots). */
+  consistencyDays: boolean[];
+}
+
+export interface DaySheetState {
+  settings: DaySheetSettings;
+  card: DaySheetCard | null;
+}
+
 /** Live machine readout for the System page. */
 export interface SystemState {
   cpuPercent: number;

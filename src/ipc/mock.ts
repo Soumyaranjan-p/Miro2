@@ -1,6 +1,10 @@
 import type {
   AppSnapshot,
   BluetoothState,
+  ClaudeTokens,
+  DaySheetCard,
+  DaySheetSettings,
+  DaySheetState,
   PowerState,
   SystemState,
   UsageSettings,
@@ -312,4 +316,82 @@ export function createMockSnapshot(): AppSnapshot {
     ],
     volume: { volume: 42, muted: false },
   };
+}
+
+function splitTokens(total: number): ClaudeTokens {
+  return {
+    input: Math.round(total * 0.4),
+    output: Math.round(total * 0.2),
+    cacheCreation: Math.round(total * 0.1),
+    cacheRead: Math.round(total * 0.3),
+  };
+}
+
+function averageOf(values: Array<number | null>): number | null {
+  const known = values.filter((value): value is number => value !== null).slice(0, 7);
+  if (known.length < 3) return null;
+  return known.reduce((sum, value) => sum + value, 0) / known.length;
+}
+
+/**
+ * Preview Day Sheet state. `?daysheet=1` in the browser tab shows a
+ * seeded sample card (today, so far) with eight days of history behind
+ * its averages; without the param there is no card, like a fresh log.
+ * `cleared` models a dismissal inside the preview session.
+ */
+export function mockDaySheetState(
+  cleared?: null,
+  settingsOverride?: DaySheetSettings,
+): DaySheetState {
+  const settings: DaySheetSettings = settingsOverride ?? {
+    enabled: true,
+    cutoffHour: 4,
+    showTime: "22:00",
+  };
+  const params = new URLSearchParams(window.location.search);
+  const preview = params.get("daysheet") === "1";
+  if (cleared === null || !preview || !settings.enabled) {
+    return { settings, card: null };
+  }
+
+  const dayStr = (daysAgo: number) => {
+    const date = new Date(BASE);
+    date.setDate(date.getDate() - daysAgo);
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, "0");
+    const d = String(date.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  };
+  // Most recent first, eight prior days.
+  const focusMinutes = [110, 60, 90, 125, 0, 75, 100, 50];
+  const focusRounds = [4, 2, 4, 5, 0, 3, 4, 2];
+  const waterMl: Array<number | null> = [1400, 2000, 0, 1500, 900, null, 1800, 1200];
+  const tasksDone = [3, 2, 3, 4, 0, 1, 3, 2];
+  const claudeTotals = [980_000, 640_000, 1_100_000, 1_450_000, 0, 420_000, 860_000, 720_000];
+  const tracks = [13, 9, 12, 17, 0, 11, 14, 8];
+
+  const card: DaySheetCard = {
+    date: dayStr(0),
+    isCurrentDay: true,
+    focusMs: 100 * 60_000,
+    focusRounds: 4,
+    waterMl: 1_400,
+    tasksDone: 3,
+    tasksTotal: 8,
+    claudeTokens: splitTokens(1_240_000),
+    claudeTotal: 1_240_000,
+    tracksPlayed: 12,
+    averages: {
+      focusMs: averageOf(focusMinutes.map((minutes) => minutes * 60_000)),
+      focusRounds: averageOf(focusRounds),
+      waterMl: averageOf(waterMl),
+      tasksDone: averageOf(tasksDone),
+      claudeTokens: averageOf(claudeTotals),
+      tracksPlayed: averageOf(tracks),
+    },
+    consistencyActive: 6,
+    consistencyTotal: 7,
+    consistencyDays: [true, true, false, true, true, true, true],
+  };
+  return { settings, card };
 }
