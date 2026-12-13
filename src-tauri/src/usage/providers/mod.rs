@@ -29,6 +29,29 @@ pub struct AdapterOutput {
     /// Same length as `windows`: the highest past-window total, used as the
     /// default limit when the user has not set an override.
     pub past_maxima: Vec<Option<u64>>,
+    /// Deduped `(timestamp_ms, tokens)` entries when the provider has
+    /// them (Claude only). The Day Sheet sums these per sheet day; other
+    /// providers have no per-event timestamps, so theirs stays empty.
+    pub day_entries: Vec<(i64, TokenCounts)>,
+}
+
+/// One message's token counters, kept split so the Day Sheet log can
+/// store the four kinds separately instead of only their sum.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TokenCounts {
+    pub input: u64,
+    pub output: u64,
+    pub cache_creation: u64,
+    pub cache_read: u64,
+}
+
+impl TokenCounts {
+    pub fn total(&self) -> u64 {
+        self.input
+            .saturating_add(self.output)
+            .saturating_add(self.cache_creation)
+            .saturating_add(self.cache_read)
+    }
 }
 
 pub trait Provider: Send + Sync {

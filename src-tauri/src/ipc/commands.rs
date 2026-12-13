@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{SW_SHOW, SW_SHOWNORMAL};
 
@@ -9,6 +9,7 @@ use crate::app::notch::NotchRuntime;
 use crate::audio::{VolumeCommand, VolumeRuntime};
 use crate::focus::{FocusCommand, FocusRuntime, MAX_MINUTES, MIN_MINUTES};
 use crate::media::{MediaCommand, MediaRuntime};
+use crate::state::daysheet::DaySheetRuntime;
 use crate::state::{PersistedState, StateRuntime};
 use crate::usage::{store, UsageRuntime};
 
@@ -214,6 +215,7 @@ pub fn todo_add(app: AppHandle, state: State<'_, StateRuntime>, title: String) {
             title,
             done: false,
             due_at: None,
+            completed_sheet_day: None,
         });
         emit_todo(&app, persisted);
     });
@@ -221,10 +223,23 @@ pub fn todo_add(app: AppHandle, state: State<'_, StateRuntime>, title: String) {
 
 #[tauri::command]
 pub fn todo_toggle(app: AppHandle, state: State<'_, StateRuntime>, id: String) {
+    let now_ms = crate::focus::now_ms() as i64;
     state.mutate(&app, |persisted| {
         for item in &mut persisted.todo {
             if item.id == id {
-                item.done = !item.done;
+                let becoming_done = !item.done;
+                item.done = becoming_done;
+                if becoming_done {
+                    // Day Sheet: stamp the completion day so a later
+                    // reopen subtracts from the day that was credited.
+                    let day_sheet = app.state::<DaySheetRuntime>();
+                    item.completed_sheet_day =
+                        Some(day_sheet.current_day_key(now_ms));
+                    day_sheet.record_task_completed(&app, now_ms);
+                } else if let Some(day) = item.completed_sheet_day.take() {
+                    app.state::<DaySheetRuntime>()
+                        .record_task_reopened(&app, &day, now_ms);
+                }
                 break;
             }
         }
@@ -310,14 +325,14 @@ pub fn water_add(app: AppHandle, state: State<'_, StateRuntime>, ml: u32) {
         if added == 0 {
             return;
         }
+        let at_ms = crate::focus::now_ms();
         persisted.water.today_ml += added;
         persisted
             .water
             .entries
-            .push(crate::ipc::types::WaterEntry {
-                at_ms: crate::focus::now_ms(),
-                ml: added,
-            });
+            .push(crate::ipc::types::WaterEntry { at_ms, ml: added });
+        app.state::<DaySheetRuntime>()
+            .record_water(&app, at_ms as i64, i64::from(added));
         emit_water(&app, persisted);
     });
 }
@@ -328,6 +343,9 @@ pub fn water_undo(app: AppHandle, state: State<'_, StateRuntime>) {
     state.mutate(&app, |persisted| {
         if let Some(last) = persisted.water.entries.pop() {
             persisted.water.today_ml = persisted.water.today_ml.saturating_sub(last.ml);
+            // Undo comes off the sheet day the pour was logged to.
+            app.state::<DaySheetRuntime>()
+                .record_water(&app, last.at_ms as i64, -i64::from(last.ml));
         }
         emit_water(&app, persisted);
     });

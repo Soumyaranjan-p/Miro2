@@ -13,7 +13,8 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::{
-    collect_jsonl, home_dir, timestamp_to_ms, week_start_ms, AdapterOutput, Provider, WindowSample,
+    collect_jsonl, home_dir, timestamp_to_ms, week_start_ms, AdapterOutput, Provider, TokenCounts,
+    WindowSample,
 };
 
 /// Token windows are the last 5 hours; files older than this cannot matter.
@@ -47,7 +48,7 @@ impl Provider for Claude {
         );
 
         let mut seen = HashSet::new();
-        let mut entries: Vec<(i64, u64)> = Vec::new();
+        let mut entries: Vec<(i64, TokenCounts)> = Vec::new();
 
         for file in files {
             let Ok(content) = std::fs::read_to_string(&file) else {
@@ -78,15 +79,13 @@ impl Provider for Claude {
                     continue;
                 }
 
-                let tokens = [
-                    "input_tokens",
-                    "output_tokens",
-                    "cache_creation_input_tokens",
-                    "cache_read_input_tokens",
-                ]
-                .iter()
-                .map(|field| usage.get(*field).and_then(Value::as_u64).unwrap_or(0))
-                .sum();
+                let field = |name: &str| usage.get(name).and_then(Value::as_u64).unwrap_or(0);
+                let tokens = TokenCounts {
+                    input: field("input_tokens"),
+                    output: field("output_tokens"),
+                    cache_creation: field("cache_creation_input_tokens"),
+                    cache_read: field("cache_read_input_tokens"),
+                };
                 let Some(timestamp) = value.get("timestamp").and_then(timestamp_to_ms) else {
                     continue;
                 };
@@ -101,8 +100,8 @@ impl Provider for Claude {
         let mut blocks: Vec<(i64, u64)> = Vec::new();
         for (timestamp, tokens) in &entries {
             match blocks.last_mut() {
-                Some(block) if *timestamp < block.0 + BLOCK_MS => block.1 += tokens,
-                _ => blocks.push((*timestamp, *tokens)),
+                Some(block) if *timestamp < block.0 + BLOCK_MS => block.1 += tokens.total(),
+                _ => blocks.push((*timestamp, tokens.total())),
             }
         }
 
@@ -120,7 +119,7 @@ impl Provider for Claude {
         let week_start = week_start_ms(now);
         let mut week_buckets: std::collections::HashMap<i64, u64> = std::collections::HashMap::new();
         for (timestamp, tokens) in &entries {
-            *week_buckets.entry(week_start_ms(*timestamp)).or_default() += tokens;
+            *week_buckets.entry(week_start_ms(*timestamp)).or_default() += tokens.total();
         }
         let week_used = week_buckets.get(&week_start).copied().unwrap_or(0);
         let past_week_max = week_buckets
@@ -153,6 +152,9 @@ impl Provider for Claude {
                 },
             ],
             past_maxima: vec![closed_max, past_week_max],
+            // The same deduped, timestamped entries the windows were
+            // folded from, handed to the Day Sheet for direct daily sums.
+            day_entries: entries,
         }
     }
 }

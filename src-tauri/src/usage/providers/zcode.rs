@@ -34,6 +34,7 @@ impl Provider for Zcode {
             return AdapterOutput {
                 windows: Vec::new(),
                 past_maxima: Vec::new(),
+                day_entries: Vec::new(),
             };
         };
 
@@ -41,6 +42,7 @@ impl Provider for Zcode {
         AdapterOutput {
             windows,
             past_maxima,
+            day_entries: Vec::new(),
         }
     }
 }

@@ -42,6 +42,7 @@ impl Provider for Opencode {
             return AdapterOutput {
                 windows: Vec::new(),
                 past_maxima: Vec::new(),
+                day_entries: Vec::new(),
             };
         };
 
@@ -49,6 +50,7 @@ impl Provider for Opencode {
         AdapterOutput {
             windows,
             past_maxima,
+            day_entries: Vec::new(),
         }
     }
 }

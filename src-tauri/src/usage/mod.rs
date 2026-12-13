@@ -86,6 +86,35 @@ fn run(app: AppHandle) {
                 });
             }
 
+            // Day Sheet: Claude entries carry timestamps, so each sheet
+            // day's per-kind tokens are a direct sum of them (saved daily,
+            // since transcript files are deleted on a rolling basis). A
+            // missing or disabled provider never ingests, so its days
+            // stay unknown instead of reading as zero usage.
+            if id == "claude" && present && setting.enabled {
+                use crate::state::daysheet::ClaudeTokens;
+                let entries: Vec<(i64, ClaudeTokens)> = output
+                    .day_entries
+                    .iter()
+                    .map(|(at_ms, counts)| {
+                        (
+                            *at_ms,
+                            ClaudeTokens {
+                                input: counts.input,
+                                output: counts.output,
+                                cache_creation: counts.cache_creation,
+                                cache_read: counts.cache_read,
+                            },
+                        )
+                    })
+                    .collect();
+                app.state::<crate::state::daysheet::DaySheetRuntime>().ingest_claude(
+                    &app,
+                    &entries,
+                    crate::focus::now_ms() as i64,
+                );
+            }
+
             provider_states.push(ProviderUsage {
                 id,
                 present,

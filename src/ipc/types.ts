@@ -140,6 +140,8 @@ export interface TodoItem {
   title: string;
   done: boolean;
   dueAt: number | null;
+  /** Sheet day the task was completed on (Day Sheet log), null while open. */
+  completedSheetDay: string | null;
 }
 
 /** Master output level, polled from Core Audio. */

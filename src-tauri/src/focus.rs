@@ -249,6 +249,11 @@ fn complete(app: &AppHandle, inner: &mut FocusInner) {
         app.state::<StateRuntime>()
             .mutate(app, |state| state.focus.completed_today += 1);
 
+        // Day Sheet: credit the planned session length to the sheet day
+        // the completion lands in.
+        app.state::<crate::state::daysheet::DaySheetRuntime>()
+            .record_focus(app, now_ms() as i64, inner.total_ms);
+
         let _ = app.emit("focus:completed", finished_kind);
         let _ = app
             .notification()

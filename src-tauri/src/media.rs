@@ -44,6 +44,7 @@ use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 use crate::app::hover::NotchPhase;
 use crate::app::notch::NotchRuntime;
 use crate::ipc::types::MediaState;
+use crate::state::daysheet::{DaySheetRuntime, TrackObservation, TrackPlayTracker};
 
 const TICK_MS: u64 = 1_000;
 /// Guard against absurd posters; a normal SMTC thumbnail is far below this.
@@ -122,6 +123,13 @@ fn run(app: AppHandle, rx: Receiver<MediaCommand>) {
     };
 
     let mut had_session = false;
+    // Day Sheet play counting, seeded so a restart mid-song does not
+    // recount a play that already crossed the threshold.
+    let mut play_tracker = TrackPlayTracker::default();
+    if let Some(runtime) = app.try_state::<DaySheetRuntime>() {
+        let (key, counted) = runtime.last_track();
+        play_tracker.seed(key, counted);
+    }
     let mut artwork = ArtworkCache::default();
     // The last track the lyrics worker was told about. Only changes are sent,
     // so an unchanged song does not wake it twice a second.
@@ -133,6 +141,36 @@ fn run(app: AppHandle, rx: Receiver<MediaCommand>) {
         let state = read_session(&manager, &mut artwork);
 
         let key = state.as_ref().map(crate::lyrics::track_key);
+
+        // Day Sheet: a play counts only after sustained playback (see
+        // TrackPlayTracker); persist the episode key as it changes.
+        {
+            let observation = match (&state, &key) {
+                (Some(current), Some(track_key)) => Some(TrackObservation {
+                    key: track_key,
+                    playing: current.playing,
+                    position_ms: current.position_ms,
+                    duration_ms: current.duration_ms,
+                }),
+                _ => None,
+            };
+            let now_ms = crate::focus::now_ms() as i64;
+            let outcome = play_tracker.observe(observation, now_ms);
+            if let Some(runtime) = app.try_state::<DaySheetRuntime>() {
+                if outcome.key_changed {
+                    if let Some(track_key) = &key {
+                        runtime.set_last_track(&app, track_key, false);
+                    }
+                }
+                if outcome.counted_now {
+                    runtime.record_track_play(&app, now_ms);
+                    if let Some(track_key) = &key {
+                        runtime.set_last_track(&app, track_key, true);
+                    }
+                }
+            }
+        }
+
         if key != lyrics_key {
             lyrics_key = key;
             if let Some(lyrics) = app.try_state::<crate::lyrics::LyricsRuntime>() {

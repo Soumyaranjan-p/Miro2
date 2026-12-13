@@ -584,6 +584,7 @@ export function NotchProvider({ children }: { children: ReactNode }) {
             title: clean,
             done: false,
             dueAt: null,
+            completedSheetDay: null,
           },
         ],
       })),
@@ -598,9 +599,17 @@ export function NotchProvider({ children }: { children: ReactNode }) {
     setSnapshot(
       patchSnapshot((current) => ({
         ...current,
-        todo: current.todo.map((item) =>
-          item.id === id ? { ...item, done: !item.done } : item,
-        ),
+        todo: current.todo.map((item) => {
+          if (item.id !== id) return item;
+          const done = !item.done;
+          return {
+            ...item,
+            done,
+            completedSheetDay: done
+              ? new Date().toISOString().slice(0, 10)
+              : null,
+          };
+        }),
       })),
     );
   }, []);

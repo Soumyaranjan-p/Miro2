@@ -86,6 +86,7 @@ impl Provider for Codex {
         AdapterOutput {
             windows,
             past_maxima,
+            day_entries: Vec::new(),
         }
     }
 }

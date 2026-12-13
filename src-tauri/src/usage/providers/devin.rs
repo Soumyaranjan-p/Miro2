@@ -78,6 +78,7 @@ impl Provider for Devin {
         AdapterOutput {
             windows,
             past_maxima,
+            day_entries: Vec::new(),
         }
     }
 }

@@ -7,6 +7,7 @@
 //! surfaces agree. Day-scoped values (water intake, focus sessions) roll over
 //! when the local date changes — the goal survives, today's numbers reset.
 
+pub mod daysheet;
 pub mod focus;
 pub mod water;
 

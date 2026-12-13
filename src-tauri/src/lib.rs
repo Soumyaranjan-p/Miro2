@@ -1,7 +1,11 @@
 use std::sync::mpsc;
 
-use tauri::Manager;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+use crate::app::hover::NotchPhase;
 
 mod app;
 mod audio;
@@ -17,6 +21,93 @@ pub mod tiling;
 mod windows;
 mod wifi;
 mod usage;
+
+/// Tray left-click (and the menu's show/hide): a click peeks the island
+/// open or sinks it back to the pill; while the notch is switched off by
+/// the hotkey, the same action brings it back and opens it.
+fn toggle_notch_from_tray(app: &AppHandle) {
+    let runtime = app.state::<app::notch::NotchRuntime>();
+    if runtime.prefs().disabled {
+        runtime.toggle_disabled();
+        runtime.request(NotchPhase::Expanded);
+        return;
+    }
+    runtime.request(if runtime.phase() == NotchPhase::Expanded {
+        NotchPhase::Collapsed
+    } else {
+        NotchPhase::Expanded
+    });
+}
+
+/// The tray icon is Miro's pfp (the generated app icon set in
+/// `src-tauri/icons`, from `pfp.png`): it is how a collapsed, taskbar-less
+/// notch stays discoverable, and it works even while the notch itself is
+/// hidden by fullscreen or the hotkey. A tray failure must never stop the
+/// app from starting, so it only logs.
+fn setup_tray(app: &AppHandle) {
+    let Some(icon) = app.default_window_icon().cloned() else {
+        eprintln!("[tray] no default window icon; skipping tray");
+        return;
+    };
+
+    let toggle = match MenuItem::with_id(app, "toggle", "Show / hide Miro", true, None::<&str>) {
+        Ok(item) => item,
+        Err(err) => {
+            eprintln!("[tray] menu item failed: {err}");
+            return;
+        }
+    };
+    let quit = match MenuItem::with_id(app, "quit", "Quit Miro", true, None::<&str>) {
+        Ok(item) => item,
+        Err(err) => {
+            eprintln!("[tray] menu item failed: {err}");
+            return;
+        }
+    };
+    let separator = match PredefinedMenuItem::separator(app) {
+        Ok(item) => item,
+        Err(err) => {
+            eprintln!("[tray] menu separator failed: {err}");
+            return;
+        }
+    };
+    let menu = match Menu::with_items(app, &[&toggle, &separator, &quit]) {
+        Ok(menu) => menu,
+        Err(err) => {
+            eprintln!("[tray] menu failed: {err}");
+            return;
+        }
+    };
+
+    let tray = TrayIconBuilder::with_id("miro-tray")
+        .icon(icon)
+        .tooltip("Miro")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "toggle" => {
+                let runtime = app.state::<app::notch::NotchRuntime>();
+                runtime.toggle_disabled();
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                toggle_notch_from_tray(tray.app_handle());
+            }
+        })
+        .build(app);
+
+    if let Err(err) = tray {
+        eprintln!("[tray] failed to create tray icon: {err}");
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -74,6 +165,14 @@ pub fn run() {
                 inner: std::sync::Mutex::new(persisted),
             });
 
+            // Day Sheet log next, so every thread spawned below can record
+            // into it from its first event. Loading applies no rollover:
+            // sheet days are created by event timestamps themselves.
+            let day_sheet = state::daysheet::load(app.handle());
+            app.manage(state::daysheet::DaySheetRuntime::new(day_sheet));
+            app.state::<state::daysheet::DaySheetRuntime>()
+                .ensure_today(app.handle());
+
             let (focus_tx, focus_rx) = mpsc::channel::<focus::FocusCommand>();
             let start_minutes = start_minutes.clamp(focus::MIN_MINUTES, focus::MAX_MINUTES);
             app.manage(focus::FocusRuntime::new(focus_tx, start_minutes));
@@ -93,6 +192,8 @@ pub fn run() {
             let lyrics_state = lyrics_runtime.shared();
             app.manage(lyrics_runtime);
             lyrics::spawn(app.handle().clone(), lyrics_rx, lyrics_state);
+
+            setup_tray(app.handle());
 
             app::notch::spawn(app.handle().clone());
             media::spawn(app.handle().clone(), rx);

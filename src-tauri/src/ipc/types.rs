@@ -144,6 +144,11 @@ pub struct TodoItem {
     pub title: String,
     pub done: bool,
     pub due_at: Option<u64>,
+    /// Sheet day (`YYYY-MM-DD`, Day Sheet cutoff) the task was completed
+    /// on, so reopening it subtracts from the right day. `None` while open
+    /// and for items completed before the Day Sheet log existed.
+    #[serde(default)]
+    pub completed_sheet_day: Option<String>,
 }
 
 /// Master audio output level, polled from Core Audio.
