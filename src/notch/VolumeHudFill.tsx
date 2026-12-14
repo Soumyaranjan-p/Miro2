@@ -38,6 +38,8 @@ function useReducedMotion(): boolean {
 interface SpringHandle {
   value: number;
   setTarget: (target: number) => void;
+  /** Jump to a value with no motion, and stop any running frame loop. */
+  reset: (value: number) => void;
   velocityRef: { current: number };
 }
 
@@ -108,7 +110,19 @@ function useSpring(
     };
   }, []);
 
-  return { value, setTarget, velocityRef };
+  const reset = useCallback((value: number) => {
+    targetRef.current = value;
+    xRef.current = value;
+    vRef.current = 0;
+    velocityRef.current = 0;
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+    }
+    setValue(value);
+  }, []);
+
+  return { value, setTarget, reset, velocityRef };
 }
 
 export function VolumeHudFill({
@@ -159,7 +173,9 @@ export function VolumeHudFill({
       setVisible(false);
       setClosing(false);
       // Reset the open spring out of sight, so the next open starts fresh.
-      openSpring.setTarget(0);
+      // It jumps instead of animating: a spring run after the pill is gone
+      // repaints this component at 60fps for ~470ms with nothing on screen.
+      openSpring.reset(0);
       if (!hiddenFiredRef.current) {
         hiddenFiredRef.current = true;
         onHidden?.();

@@ -24,6 +24,9 @@
   /* §3/§4 — motion curves live here once, not inline in ten places. */
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-cocoa: cubic-bezier(0.32, 0.72, 0, 1);
+  /* Fades only. The quint curve spends 76% of an opacity change in the first
+     quarter of its time, so a fade on it reads as a cut. */
+  --ease-fade: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-linear: linear;
 
   /* ── Island tokens ── the notch's own world, per the Dynamic Island spec.

@@ -33,6 +33,21 @@ const EXIT_MS = 200;
 const ttl = (transient: Transient) =>
   transient.kind === "charging" ? CHARGING_MS : BLUETOOTH_MS;
 
+/** The level gauge both events share. "How much is left" is the same fact
+ *  for a charger and for earbuds, so it is drawn once, as a battery outline
+ *  rather than a bare bar. The fill is set as a scale so the climb costs no
+ *  layout; the one-shot rise lives in CSS (`transient-batt-rise`). */
+function BatteryGauge({ percent }: { percent: number }) {
+  return (
+    <span className="transient-batt" aria-hidden="true">
+      <span
+        className="transient-batt-fill"
+        style={{ transform: `scaleX(${percent / 100})` }}
+      />
+    </span>
+  );
+}
+
 /**
  * Transient states, not pages: the charger being plugged in and Bluetooth
  * audio devices coming and going play a short animation inside the notch and
@@ -40,6 +55,10 @@ const ttl = (transient: Transient) =>
  * block whatever the user is doing; events queue and play one at a time.
  * Enter and exit take the same vertical path (§7), exit is faster than enter,
  * and reduced motion swaps the movement for a cross-fade in CSS.
+ *
+ * Inside the card the eye lands in reading order: icon, then name, then
+ * level, one 40ms step apart. A connect also sends one ring out of the well;
+ * a disconnect stays still, because it is information, not a moment.
  */
 export function TransientLayer() {
   const { power, bluetooth, phase } = useModel();
@@ -58,21 +77,32 @@ export function TransientLayer() {
   /** Rehearsal only: `?hold=1` keeps the deep-linked card up for a still. */
   const holdRef = useRef(false);
 
-  /** Exit the current card along its entry path, then show the next one. */
+  /** Put one card up and schedule its own dismissal. */
+  const present = useCallback((next: Transient | null) => {
+    currentRef.current = next;
+    setCurrent(next);
+    if (next && !holdRef.current) {
+      timerRef.current = window.setTimeout(() => dismissRef.current(), ttl(next));
+    } else if (!next) {
+      busyRef.current = false;
+    }
+  }, []);
+
+  /** Exit the current card along its entry path, then show the next one.
+   *  With nothing on screen there is nothing to exit: the first card enters
+   *  straight away, otherwise it would mount in the exit pose and the notch
+   *  would sit empty for 200ms first — a blink. */
   const dequeueAndShow = useCallback(() => {
+    if (!currentRef.current) {
+      present(queueRef.current.shift() ?? null);
+      return;
+    }
     setLeaving(true);
     window.setTimeout(() => {
       setLeaving(false);
-      const next = queueRef.current.shift() ?? null;
-      currentRef.current = next;
-      setCurrent(next);
-      if (next && !holdRef.current) {
-        timerRef.current = window.setTimeout(() => dismissRef.current(), ttl(next));
-      } else if (!next) {
-        busyRef.current = false;
-      }
+      present(queueRef.current.shift() ?? null);
     }, EXIT_MS);
-  }, []);
+  }, [present]);
 
   const dismiss = useCallback(() => {
     window.clearTimeout(timerRef.current);
@@ -171,12 +201,7 @@ export function TransientLayer() {
             </span>
           </span>
           {current.batteryPercent != null && (
-            <span className="transient-batt" aria-hidden="true">
-              <span
-                className="transient-batt-fill"
-                style={{ width: `${current.batteryPercent}%` }}
-              />
-            </span>
+            <BatteryGauge percent={current.batteryPercent} />
           )}
         </div>
       ) : (
@@ -186,6 +211,7 @@ export function TransientLayer() {
           data-muted={current.kind === "bt-disconnect" || undefined}
         >
           <span className="transient-well" aria-hidden="true">
+            {current.kind === "bt-connect" && <span className="transient-ping" />}
             <HeadphonesIcon />
           </span>
           <span className="transient-copy">
@@ -198,6 +224,9 @@ export function TransientLayer() {
                 : "Disconnected"}
             </span>
           </span>
+          {current.kind === "bt-connect" && current.batteryPercent != null && (
+            <BatteryGauge percent={current.batteryPercent} />
+          )}
         </div>
       )}
     </div>

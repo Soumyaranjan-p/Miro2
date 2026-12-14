@@ -102,7 +102,7 @@ The webview also runs in a plain browser with mocks (`src/ipc/mock.ts`), which i
 
 - The shelf page no longer exists: the tab now opens Layouts. A file dropped on the notch is still saved to `state.json`, but nothing on screen lists or opens it, and its old CSS and page component are unused.
 - A System page (CPU / RAM / disk meters) exists and the stats thread feeds it, but `system` is not in the default page order, so it is unreachable in normal use.
-- The native window can grow taller than 190 px for card-style surfaces (up to 640 px via `notch_card_height`); the Day Sheet card uses this to size itself, and hands the fixed expanded height back on dismiss.
+- The native window is one fixed 420 × 640 surface; a window region clips it to the drawn shell (160 × 4 sliver, 160 × 38 pill, 420 × 190 island), so clicks pass through outside the shell. Card-style surfaces such as the Day Sheet card grow the shell inside that fixed window (up to 640 px via `notch_card_height`) and hand the fixed expanded height back on dismiss — the window itself never resizes, which keeps phase changes free of blank WebView frames.
 
 ## Development
 

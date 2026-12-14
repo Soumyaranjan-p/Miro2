@@ -6,9 +6,13 @@ use std::time::{Duration, Instant};
 use tauri::{
     AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewWindow,
 };
+use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows::core::BOOL;
+use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, SetWindowRgn, HGDIOBJ};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    EnumChildWindows, GetWindowLongPtrW, GetWindowRect, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_EX_APPWINDOW,
+    WS_EX_TOOLWINDOW,
 };
 
 use super::fullscreen::{capture_overlay_active, cursor_position, foreground_is_fullscreen};
@@ -21,11 +25,20 @@ const SLIVER_WIDTH: f64 = 160.0;
 const SLIVER_HEIGHT: f64 = 4.0;
 const COLLAPSED_WIDTH: f64 = 160.0;
 const COLLAPSED_HEIGHT: f64 = 38.0;
-/// Window rect while a volume flash holds the collapsed pill up. The HUD
-/// pill is centred in the window viewport and runs up to ~300px wide on
-/// spring overshoot, so in the 160px collapsed rect its right-aligned
-/// reading falls outside the native window and never paints. The shell
-/// itself stays 160x38, centred in this rect by the frontend flex root.
+/// The native window never changes size after it appears. Resizing a
+/// WebView2 window forces its surface to be rebuilt, and the rebuild shows
+/// for a frame or two as an empty (transparent) window — the blink. So the
+/// window is always the largest rect any phase needs, the shell animates
+/// inside it, and a window region limits clicks and painting to the drawn
+/// shell (see `apply_region`).
+const WINDOW_WIDTH: f64 = 420.0;
+const WINDOW_HEIGHT: f64 = 640.0;
+/// Shell rects per phase, in logical px. These are what is drawn and what
+/// the window region follows; the window itself stays WINDOW_WIDTH ×
+/// WINDOW_HEIGHT and the frontend centres the shell in it.
+/// Region while a volume flash holds the collapsed pill up: the HUD pill
+/// is centred and runs up to ~300px wide on spring overshoot, so the
+/// region must stay wide while the flash is up or it clips the reading.
 const FLASH_WIDTH: f64 = 420.0;
 const FLASH_HEIGHT: f64 = 80.0;
 const EXPANDED_WIDTH: f64 = 420.0;
@@ -42,10 +55,6 @@ const CAPTURE_POLL_EVERY: u32 = 3;
 /// The invisible hover zone around the notch; the spec asks for ~8px past
 /// the sliver, which this padding provides on every side.
 const HOVER_PADDING: i32 = 8;
-
-/// How long the window keeps its old, larger rect after a phase shrinks.
-/// Matches the shell spring's settle time (`springPresets.island`).
-const SHRINK_SETTLE_MS: u64 = 320;
 
 /// Height the open ask card asked the window for, in logical px × 100. Zero
 /// means no card, and the expanded notch keeps its fixed height. Static
@@ -246,7 +255,7 @@ fn run(app: AppHandle) {
     let mut visibility = Visibility::Shown;
     let mut capture_hold = false;
     let mut tick: u32 = 0;
-    let mut pending_shrink: Option<u64> = None;
+    let mut last_flash = false;
 
     hide_from_taskbar(&window);
     // A failed first placement or show must not end the thread: the notch
@@ -266,18 +275,6 @@ fn run(app: AppHandle) {
 
         let now_ms = started.elapsed().as_millis() as u64;
         let prefs = runtime.prefs();
-
-        if let Some(deadline) = pending_shrink {
-            if now_ms >= deadline {
-                pending_shrink = None;
-                try_place(
-                    &window,
-                    tracker.phase(),
-                    runtime.flash_active(),
-                    &mut warned_place,
-                );
-            }
-        }
 
         // Screenshot tools (PrtScn → Snipping Tool, ShareX, …) draw a
         // full-monitor overlay. Poll for one before the hover machine can
@@ -367,7 +364,7 @@ fn run(app: AppHandle) {
                         let _ = window.hide();
                         publish(&window, &runtime, NotchPhase::Hidden);
                     }
-                    Visibility::Shown if pending_shrink.is_none() => {
+                    Visibility::Shown => {
                         ensure_layout(&window, tracker.phase(), runtime.flash_active());
                     }
                     _ => {}
@@ -397,8 +394,6 @@ fn run(app: AppHandle) {
                         &window,
                         phase,
                         runtime.flash_active(),
-                        now_ms,
-                        &mut pending_shrink,
                     ) {
                         warn_place(&mut warned_place, &err);
                     }
@@ -413,13 +408,7 @@ fn run(app: AppHandle) {
                     // tick and nothing on this path ever releases it.
                     tracker.force(phase, now_ms);
                     if let Err(err) =
-                        apply_phase(
-                            &window,
-                            tracker.phase(),
-                            runtime.flash_active(),
-                            now_ms,
-                            &mut pending_shrink,
-                        )
+                        apply_phase(&window, tracker.phase(), runtime.flash_active())
                     {
                         warn_place(&mut warned_place, &err);
                     }
@@ -443,7 +432,8 @@ fn run(app: AppHandle) {
 
             // A held notch (user is typing) reads as hovered no matter where
             // the mouse went, so the machine never walks it down mid-input.
-            let inside = cursor_inside(&window) || runtime.is_held();
+            let inside =
+                cursor_inside(&window, tracker.phase(), flashing) || runtime.is_held();
             tracker.set_hide_delay(prefs.auto_hide_delay_ms);
             let phase = if flashing && tracker.phase() == NotchPhase::Collapsed && !inside {
                 // The flash is not hover: the settings hide delay must not
@@ -453,14 +443,18 @@ fn run(app: AppHandle) {
                 tracker.step(inside, now_ms)
             };
 
+            // A flash starting or ending while the pill stays up changes the
+            // hit region without a phase change; refresh it now, not on the
+            // next slow tick.
+            if flashing != last_flash {
+                last_flash = flashing;
+                if phase == runtime.phase() {
+                    ensure_layout(&window, phase, flashing);
+                }
+            }
+
             if phase != runtime.phase() {
-                if let Err(err) = apply_phase(
-                    &window,
-                    phase,
-                    flashing,
-                    now_ms,
-                    &mut pending_shrink,
-                ) {
+                if let Err(err) = apply_phase(&window, phase, flashing) {
                     warn_place(&mut warned_place, &err);
                 }
                 publish(&window, &runtime, phase);
@@ -502,44 +496,19 @@ fn dimensions(phase: NotchPhase, hud: bool) -> (f64, f64) {
     }
 }
 
-fn target_rect(monitor: &Monitor, phase: NotchPhase, hud: bool) -> (i32, i32, u32, u32) {
-    let (width, height) = dimensions(phase, hud);
-    top_center_rect(
-        monitor.position().x,
-        monitor.position().y,
-        monitor.size().width,
-        monitor.scale_factor(),
-        width,
-        height,
-    )
-}
-
-/// The native window is the viewport for the CSS shell. Shrinking it on the
-/// same frame as a phase change would clip the whole exit animation, so the
-/// old, larger rect is held until the shell's spring has settled.
+/// The shell follows the phase instantly; the window itself never resizes.
+/// `place` moves the fixed window once (position only, no size change), and
+/// `apply_region` puts the click/paint area on the drawn shell. There is no
+/// settle delay: nothing needs to wait for a resize any more.
 fn apply_phase(
     window: &WebviewWindow,
     phase: NotchPhase,
     hud: bool,
-    now_ms: u64,
-    pending_shrink: &mut Option<u64>,
 ) -> tauri::Result<()> {
     if phase == NotchPhase::Hidden {
         return Ok(());
     }
 
-    let (width, height) = dimensions(phase, hud);
-    let (current_width, current_height) = window
-        .outer_size()
-        .map(|size| (size.width as f64, size.height as f64))
-        .unwrap_or((0.0, 0.0));
-
-    if current_width > 0.0 && (width < current_width - 0.5 || height < current_height - 0.5) {
-        *pending_shrink = Some(now_ms + SHRINK_SETTLE_MS);
-        return Ok(());
-    }
-
-    *pending_shrink = None;
     place(window, phase, hud)
 }
 
@@ -548,9 +517,180 @@ fn place(window: &WebviewWindow, phase: NotchPhase, hud: bool) -> tauri::Result<
         return Ok(());
     };
 
-    let (x, y, width, height) = target_rect(&monitor, phase, hud);
-    window.set_size(PhysicalSize::new(width, height))?;
-    window.set_position(PhysicalPosition::new(x, y))?;
+    let (x, y, width, height) = window_rect(&monitor);
+    move_window(window, x, y, width, height)?;
+    apply_region_if_changed(window, &monitor, phase, hud);
+    Ok(())
+}
+
+/// The fixed window rect: full width, top-centred on the primary monitor.
+/// Only the position is ever applied after startup; the size is set once, so
+/// the webview surface is never rebuilt while the notch is on screen.
+fn window_rect(monitor: &Monitor) -> (i32, i32, u32, u32) {
+    top_center_rect(
+        monitor.position().x,
+        monitor.position().y,
+        monitor.size().width,
+        monitor.scale_factor(),
+        WINDOW_WIDTH,
+        WINDOW_HEIGHT,
+    )
+}
+
+/// Rect of the region cuts relative to the (420 × 640) window, in physical
+/// px. A region is only reapplied when this tuple changes, so an unchanged
+/// phase never repaints or re-clips the window.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct RegionRect {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+/// Last region actually applied. A phase change that leaves the rect the
+/// same (Collapsed with the flash expiring) must not touch the window at
+/// all, and a slow tick must not re-apply the rect it already set.
+static LAST_REGION: Mutex<Option<RegionRect>> = Mutex::new(None);
+
+/// Remember the rect we last cut, so asking again is a no-op. The region is
+/// part of the window's paint and hit-test state: reapplying an unchanged
+/// rect forces a repaint for nothing, which read as a blink in its own
+/// right.
+fn apply_region_if_changed(window: &WebviewWindow, monitor: &Monitor, phase: NotchPhase, hud: bool) {
+    let (shell_width, shell_height) = dimensions(phase, hud);
+    let scale = monitor.scale_factor();
+    let width = (shell_width * scale).round().max(1.0) as i32;
+    let height = (shell_height * scale).round().max(1.0) as i32;
+    let left = (((WINDOW_WIDTH - shell_width) / 2.0) * scale).round() as i32;
+    let rect = RegionRect { left, top: 0, right: left + width, bottom: height };
+    let changed = match LAST_REGION.lock() {
+        Ok(mut last) => {
+            let was = *last;
+            *last = Some(rect);
+            was != Some(rect)
+        }
+        Err(_) => true,
+    };
+    if changed {
+        apply_region(window, rect);
+    }
+}
+
+/// Restrict the window—and its WebView2 child—to the shell's rect inside
+/// it. Points outside the region neither paint nor take clicks, so they
+/// reach the window below; that is what lets one big transparent window act
+/// like a small pill. WebView2 lives in a child HWND, and the parent's
+/// region alone does not clip it, so the same rect is set on each child,
+/// converted from parent-client coordinates to that child's own origin.
+struct RegionTarget {
+    parent: HWND,
+    rect: RegionRect,
+}
+
+fn apply_region(window: &WebviewWindow, rect: RegionRect) {
+    let Ok(hwnd) = window.hwnd() else {
+        return;
+    };
+
+    unsafe {
+        set_region(hwnd, rect);
+        let target = RegionTarget { parent: hwnd, rect };
+        let _ = EnumChildWindows(
+            Some(hwnd),
+            Some(clip_child_region),
+            LPARAM(&target as *const _ as isize),
+        );
+    }
+}
+
+unsafe extern "system" fn clip_child_region(child: HWND, lparam: LPARAM) -> BOOL {
+    let target = unsafe { &*(lparam.0 as *const RegionTarget) };
+    let mut rect = RECT::default();
+    if unsafe { GetWindowRect(child, &mut rect) }.is_err() {
+        return BOOL(1);
+    }
+    let mut parent_rect = RECT::default();
+    if unsafe { GetWindowRect(target.parent, &mut parent_rect) }.is_err() {
+        return BOOL(1);
+    }
+    // Skip children parked wholly outside the parent (IME helpers):
+    // clipping them would be a no-op at best.
+    let offscreen = rect.right <= parent_rect.left
+        || rect.left >= parent_rect.right
+        || rect.bottom <= parent_rect.top
+        || rect.top >= parent_rect.bottom;
+    if offscreen {
+        return BOOL(1);
+    }
+    // Convert the parent's rect into this child's own client coordinates.
+    let dx = rect.left - parent_rect.left;
+    let dy = rect.top - parent_rect.top;
+    unsafe {
+        set_region(
+            child,
+            RegionRect {
+                left: target.rect.left - dx,
+                top: target.rect.top - dy,
+                right: target.rect.right - dx,
+                bottom: target.rect.bottom - dy,
+            },
+        )
+    };
+    BOOL(1)
+}
+
+/// Set one window's region from a client-space rect. On success the system
+/// owns the region; on failure we still own it and delete it.
+unsafe fn set_region(hwnd: HWND, rect: RegionRect) {
+    let region = unsafe { CreateRectRgn(rect.left, rect.top, rect.right, rect.bottom) };
+    if unsafe { SetWindowRgn(hwnd, Some(region), true) } == 0 {
+        let _ = unsafe { DeleteObject(HGDIOBJ(region.0)) };
+    }
+}
+
+/// Move (and size, once) the window. The size is set by the first placement
+/// and never changes afterwards, so a later call with the same rect — which
+/// is every phase change — must not touch the window at all: a redundant
+/// `SetWindowPos` is what showed the empty frame before. A refused call
+/// falls back to the two-call path rather than skipping the move.
+fn move_window(
+    window: &WebviewWindow,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+) -> tauri::Result<()> {
+    let matches = matches!(
+        (window.outer_position(), window.outer_size()),
+        (Ok(position), Ok(size))
+            if position.x == x
+                && position.y == y
+                && size.width == width
+                && size.height == height
+    );
+    if matches {
+        return Ok(());
+    }
+
+    let hwnd = window.hwnd()?;
+    let moved = unsafe {
+        SetWindowPos(
+            hwnd,
+            None,
+            x,
+            y,
+            width as i32,
+            height as i32,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+    };
+
+    if moved.is_err() {
+        window.set_size(PhysicalSize::new(width, height))?;
+        window.set_position(PhysicalPosition::new(x, y))?;
+    }
+
     Ok(())
 }
 
@@ -559,7 +699,7 @@ fn ensure_layout(window: &WebviewWindow, phase: NotchPhase, hud: bool) {
         return;
     };
 
-    let (x, y, width, height) = target_rect(&monitor, phase, hud);
+    let (x, y, width, height) = window_rect(&monitor);
     let matches = match (window.outer_position(), window.outer_size()) {
         (Ok(position), Ok(size)) => {
             position.x == x && position.y == y && size.width == width && size.height == height
@@ -568,24 +708,33 @@ fn ensure_layout(window: &WebviewWindow, phase: NotchPhase, hud: bool) {
     };
 
     if !matches {
-        let _ = window.set_size(PhysicalSize::new(width, height));
-        let _ = window.set_position(PhysicalPosition::new(x, y));
+        let _ = move_window(window, x, y, width, height);
     }
+    apply_region_if_changed(window, &monitor, phase, hud);
 }
 
-fn cursor_inside(window: &WebviewWindow) -> bool {
-    let (Ok(position), Ok(size), Some(cursor)) = (
+/// Is the cursor over the drawn shell? The fixed window is far bigger than
+/// the pill, so the check is against the shell rect inside it — the same
+/// rect the window region uses — not the whole window.
+fn cursor_inside(window: &WebviewWindow, phase: NotchPhase, hud: bool) -> bool {
+    let (Ok(position), Ok(Some(monitor)), Some(cursor)) = (
         window.outer_position(),
-        window.outer_size(),
+        window.primary_monitor(),
         cursor_position(),
     ) else {
         return false;
     };
 
-    let left = position.x - HOVER_PADDING;
+    let scale = monitor.scale_factor();
+    let (shell_width, shell_height) = dimensions(phase, hud);
+    let shell_left =
+        position.x + (((WINDOW_WIDTH - shell_width) / 2.0) * scale).round() as i32;
+    let shell_height_px = (shell_height * scale).round() as i32;
+
+    let left = shell_left - HOVER_PADDING;
     let top = position.y - HOVER_PADDING;
-    let right = position.x + size.width as i32 + HOVER_PADDING;
-    let bottom = position.y + size.height as i32 + HOVER_PADDING;
+    let right = shell_left + (shell_width * scale).round() as i32 + HOVER_PADDING;
+    let bottom = position.y + shell_height_px + HOVER_PADDING;
 
     (left..right).contains(&cursor.x) && (top..bottom).contains(&cursor.y)
 }

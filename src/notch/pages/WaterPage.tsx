@@ -118,8 +118,8 @@ export function WaterPage() {
                 className="relative h-[13px] w-[10px] overflow-hidden rounded-t-[3px] rounded-b-[5px] border border-water-glass"
               >
                 <span
-                  className="absolute inset-x-0 bottom-0 bg-water transition-[height] duration-300"
-                  style={{ height: i < previewFilled ? "78%" : "0%" }}
+                  className="absolute inset-0 origin-bottom bg-water transition-transform duration-300 ease-[var(--ease-out-quint)] motion-reduce:transition-none"
+                  style={{ transform: `scaleY(${i < previewFilled ? 0.78 : 0})` }}
                 />
               </span>
             ))}

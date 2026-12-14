@@ -12,6 +12,10 @@
   position: relative;
   display: flex;
   justify-content: center;
+  /* The native window is fixed at 420 × 640; the shell pins to its top and
+     animates inside it, so the window never resizes (a resize rebuilds the
+     WebView2 surface and blinks). */
+  align-items: flex-start;
   width: 100%;
   height: 100%;
   font-family: var(--font-sans);
@@ -128,6 +132,7 @@
    corners round. */
 .notch-shell {
   position: relative;
+  flex: none;
   width: calc(160px + 260px * var(--e, 0));
   height: calc(4px + 34px * var(--r, 0) + 152px * var(--e, 0));
   border-radius: 0 0
@@ -148,11 +153,11 @@
   padding: 0 var(--i-pad-x);
   opacity: 0;
   pointer-events: none;
-  transition: opacity var(--i-fade-fast) ease-out;
-}
-
-.notch-root[data-phase="collapsed"] .island-collapsed {
-  opacity: 1;
+  /* Leaving: the pill outlasts the arriving layout, so the two overlap while
+     both are still drawn. The old order (leave, wait, arrive) left one frame
+     with no content at all: the shell painted black and the pill came in
+     empty. It lingers longest because the expanded rows stagger in. */
+  transition: opacity 200ms var(--ease-fade);
 }
 
 /* ── expanded layer: rows fade in staggered, scaling from the notch ── */
@@ -164,11 +169,19 @@
   flex-direction: column;
   opacity: 0;
   pointer-events: none;
-  transition: opacity var(--i-fade-fast) ease-out;
+  /* Same overlap, timed to the rows' own 100ms exit fade. */
+  transition: opacity 160ms var(--ease-fade);
+}
+
+.notch-root[data-phase="collapsed"] .island-collapsed,
+.notch-root[data-phase="expanded"] .island-expanded {
+  opacity: 1;
+  /* Arrives at once and quickly: content is solid before the leaving layer
+     has finished, so the shell never shows an empty frame. */
+  transition: opacity 90ms var(--ease-fade);
 }
 
 .notch-root[data-phase="expanded"] .island-expanded {
-  opacity: 1;
   pointer-events: auto;
 }
 
@@ -846,7 +859,6 @@
   background: var(--i-text);
   transform: scaleX(var(--p, 0));
   transform-origin: 0 50%;
-  transition: transform 90ms linear;
 }
 
 .vol-value {
@@ -2861,7 +2873,33 @@
   transition-duration: 180ms, 160ms;
 }
 
+/* The card is an event, so the eye lands in reading order: icon, name, level.
+   One 40ms step each, all inside the card's own 260ms entrance. */
+.transient-well,
+.transient-copy,
+.transient-batt {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 180ms var(--ease-out-quint),
+    transform 220ms var(--ease-out-quint);
+}
+
+.transient-copy {
+  transition-delay: 40ms;
+}
+
+@starting-style {
+  .transient:not([data-leaving]) .transient-well,
+  .transient:not([data-leaving]) .transient-copy,
+  .transient:not([data-leaving]) .transient-batt {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
 .transient-well {
+  position: relative;
   display: grid;
   place-items: center;
   width: 22px;
@@ -2876,6 +2914,29 @@
 .transient-well svg {
   width: 12px;
   height: 12px;
+}
+
+/* Connect only: one ring leaves the well as the device joins. A handshake
+   happens once, so the ring runs once and never loops; a disconnect gets no
+   motion, because it is information, not a moment. */
+.transient-ping {
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px rgb(var(--accent) / 0.5);
+  pointer-events: none;
+  animation: transient-ping 640ms var(--ease-out-quint) 60ms backwards;
+}
+
+@keyframes transient-ping {
+  from {
+    transform: scale(0.85);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(1.55);
+    opacity: 0;
+  }
 }
 
 /* A disconnect is information, not celebration: the same card, quiet wells. */
@@ -2900,37 +2961,88 @@
 .transient-sub {
   color: var(--text-secondary);
   white-space: nowrap;
+  /* The line folds away in the pill instead of being display-toggled: a
+     display flip would restart the card's one-shot entrance and read as a
+     blink. 24px is room for the line, not a clip. */
+  max-height: 24px;
+  overflow: hidden;
+  transition:
+    max-height 140ms var(--ease-cocoa),
+    opacity 120ms var(--ease-fade);
 }
 
+/* The level gauge: a battery outline, not a bare bar. The nub is what makes
+   the shape read as a battery at 26px, and both events share it because
+   "how much is left" is the same fact for a charger and for earbuds. */
 .transient-batt {
-  width: 52px;
-  height: 4px;
+  position: relative;
+  display: flex;
+  width: 26px;
+  height: 12px;
   flex: none;
-  border-radius: 2px;
-  background: rgb(var(--paper) / 0.14);
-  overflow: hidden;
+  padding: 2px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgb(var(--paper) / 0.22);
+  /* The width and the gap the gauge owns close with the card's fold into
+     the pill. They are never hidden with `display`: that restarts the
+     fill's one-shot rise, so the level would climb again every time the
+     notch reopened. */
+  transition:
+    opacity 180ms var(--ease-out-quint) 80ms,
+    transform 220ms var(--ease-out-quint) 80ms,
+    width 140ms var(--ease-cocoa),
+    margin-left 140ms var(--ease-cocoa);
+}
+
+.transient-batt::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: -3px;
+  width: 2px;
+  height: 4px;
+  border-radius: 0 1px 1px 0;
+  background: rgb(var(--paper) / 0.22);
+  transform: translateY(-50%);
 }
 
 .transient-batt-fill {
   display: block;
+  width: 100%;
   height: 100%;
-  border-radius: 2px;
+  border-radius: 1.5px;
   background: rgb(var(--accent));
-  /* The level climbs in from empty as the card mounts; a one-shot reveal. */
-  animation: transient-batt-rise 700ms var(--ease-out-quint);
+  transform-origin: 0 50%;
+  /* The level climbs in from empty once as the card mounts. `backwards`
+     holds the empty frame through the delay, so it never flashes full. */
+  animation: transient-batt-rise 700ms var(--ease-out-quint) 140ms backwards;
 }
 
 @keyframes transient-batt-rise {
   from {
-    width: 0;
+    transform: scaleX(0);
   }
 }
 
 /* Collapsed, the card condenses to one quiet line inside the 152×30 pill:
-   the well keeps the state, so the meta dot stands down with the sub-line. */
-.transient[data-phase="collapsed"] .transient-sub,
+   the well keeps the state, so the sub-line folds to nothing and the gauge
+   closes like a drawer. Neither of them uses `display` here — hiding and
+   showing it again restarts the fill's one-shot rise, so the level would
+   climb from empty every time the notch reopened, which reads as a blink. */
+.transient[data-phase="collapsed"] .transient-sub {
+  max-height: 0;
+  opacity: 0;
+}
+
 .transient[data-phase="collapsed"] .transient-batt {
-  display: none;
+  width: 0;
+  margin-left: calc(var(--space-2) * -1);
+  padding: 0;
+  opacity: 0;
+  box-shadow: none;
+  /* Undo the entrance stagger: the fold is a response to the phase, not
+     part of the card's reading order. */
+  transition-delay: 0s;
 }
 
 .transient[data-phase="collapsed"] .transient-card {
@@ -3441,6 +3553,18 @@
     animation-duration: 0.01ms;
   }
 
+  /* §14 — the connect ring and the content stagger stand down: the card, its
+     copy and the level all arrive together, and the level is drawn at once. */
+  .transient-ping {
+    display: none;
+  }
+
+  .transient-well,
+  .transient-copy,
+  .transient-batt {
+    transition: none;
+  }
+
   /* §14 — the Day Sheet card keeps its cross-fade and drops the slide. */
   .daysheet-card {
     transition:
@@ -3514,6 +3638,14 @@
   .island-tab {
     transition-duration: 1ms !important;
     transition-delay: 0ms !important;
+  }
+
+  /* §14 — a page change is not a slide for a reduced-motion user: the strip
+     arrives at its page with no travel. The drag itself is still 1:1 under
+     the pointer (`.island-strip[data-dragging="true"]` already has no
+     transition). */
+  .island-strip {
+    transition-duration: 0.01ms;
   }
 }
 

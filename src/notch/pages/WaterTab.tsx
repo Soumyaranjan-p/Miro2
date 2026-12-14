@@ -181,8 +181,8 @@ export function WaterTab({
               className="relative aspect-[3/4] w-full max-w-[42px] justify-self-center overflow-hidden rounded-t-[4px] rounded-b-[8px] border-[1.5px] border-water-glass transition-colors duration-150 hover:border-water-glass-hover"
             >
               <span
-                className="absolute inset-x-0 bottom-0 bg-water transition-[height] duration-[350ms]"
-                style={{ height: isFull ? "78%" : "0%" }}
+                className="absolute inset-0 origin-bottom bg-water transition-transform duration-[350ms] ease-[var(--ease-out-quint)] motion-reduce:transition-none"
+                style={{ transform: `scaleY(${isFull ? 0.78 : 0})` }}
               />
             </button>
           );
