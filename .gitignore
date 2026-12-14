@@ -18,8 +18,12 @@ CLAUDE.md
 # Local preview stills
 screenshot_wifi_*.png
 
+# Remotion product video (one-off render project)
+product-video/
+
 # Agent run artifacts
 .zwork/
+.zcode/plans/
 node_modules
 dist
 dist-ssr

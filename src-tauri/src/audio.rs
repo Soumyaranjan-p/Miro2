@@ -8,7 +8,9 @@
 //! flyout) is reflected in the notch within a beat.
 //!
 //! The last read level is cached on the runtime so `app_snapshot` can answer
-//! without touching COM from the command thread.
+//! without touching COM from the command thread. The cache is seeded once at
+//! startup, before the window loads, so the first snapshot already carries the
+//! launch level and the first poll has nothing to publish.
 
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Mutex;
@@ -57,7 +59,7 @@ impl VolumeRuntime {
     pub fn new(tx: Sender<VolumeCommand>) -> Self {
         Self {
             tx: Mutex::new(tx),
-            last: Mutex::new(VolumeState { volume: 0, muted: false }),
+            last: Mutex::new(seed_level()),
         }
     }
 
@@ -67,6 +69,28 @@ impl VolumeRuntime {
             .expect("volume command mutex")
             .send(command)
             .map_err(|error| error.to_string())
+    }
+}
+
+fn quiet() -> VolumeState {
+    VolumeState { volume: 0, muted: false }
+}
+
+/// The level the machine was already at when Miro started.
+///
+/// That level is state, not an event. Seeding the cache with it makes the first
+/// `app_snapshot` answer with the real number; a cached 0 corrected by the
+/// first poll would instead publish the launch level as though the user had
+/// just turned the dial, and the volume HUD would open on its own at launch.
+/// A missing device (or no COM) leaves the quiet 0: the poll fills the cache in
+/// later without publishing.
+fn seed_level() -> VolumeState {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    }
+    match open_endpoint() {
+        Some(endpoint) => read_level(&endpoint).unwrap_or_else(quiet),
+        None => quiet(),
     }
 }
 
@@ -145,14 +169,13 @@ fn run(app: AppHandle, rx: Receiver<VolumeCommand>) {
                     }
                     changed
                 };
-                if changed {
-                    // Any outside change — keyboard keys, the Windows volume
-                    // flyout — is the same event here, so the notch rises for
-                    // all of them; the HUD itself listens to `volume:update`.
-                    if !first_read {
-                        if let Some(notch) = app.try_state::<NotchRuntime>() {
-                            notch.flash(Duration::from_millis(HUD_FLASH_MS));
-                        }
+                // A published change is the user moving the level: the notch
+                // rises for every source (keyboard keys, the Windows flyout)
+                // and the HUD counts to the new number. The first read is never
+                // an event, so it only fills the cache for the next snapshot.
+                if changed && !first_read {
+                    if let Some(notch) = app.try_state::<NotchRuntime>() {
+                        notch.flash(Duration::from_millis(HUD_FLASH_MS));
                     }
                     let _ = app.emit("volume:update", level);
                 }

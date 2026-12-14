@@ -2674,63 +2674,99 @@
   outline-offset: 2px;
 }
 
-.daysheet-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.daysheet-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 22px;
-  opacity: 1;
-  transform: none;
-  transition:
-    opacity 220ms var(--ease-out-quint),
-    transform 220ms var(--ease-out-quint);
-}
-
-/* Rows arrive a beat apart (delay set inline, 40ms per row), the same
-   stagger language as the island rows. It never blocks the dismiss key. */
-@starting-style {
-  .daysheet-row {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-
-/* The well is a scanning aid: the eye finds a metric by its glyph
-   before reading its label. Same 22px well as the transient cards. */
-.daysheet-iconwell {
-  width: 22px;
-  height: 22px;
-  flex: none;
+/* The day leads with one result: focus time at the Display step, with its
+   average opposite the label and the round count opposite the number.
+   The glyphs are gone: each metric's label already names it, and six dim
+   icons at 12px only added texture between the eye and the numbers. */
+.daysheet-lead {
   display: grid;
-  place-items: center;
-  border-radius: 6px;
-  background: var(--i-surface);
-  color: var(--i-dim);
-}
-
-.daysheet-label {
-  color: var(--i-dim);
-}
-
-.daysheet-values {
-  margin-left: auto;
-  display: flex;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "label avg"
+    "hero rounds";
   align-items: baseline;
-  gap: var(--space-2);
+  column-gap: var(--space-3);
+  row-gap: 4px;
 }
 
-.daysheet-value {
+.daysheet-lead-label {
+  grid-area: label;
+  color: var(--i-dim);
+}
+
+.daysheet-lead-avg {
+  grid-area: avg;
+  justify-self: end;
+  color: var(--i-dim);
+  white-space: nowrap;
+}
+
+.daysheet-hero {
+  grid-area: hero;
   color: var(--i-text);
 }
 
-.daysheet-average {
+.daysheet-rounds {
+  grid-area: rounds;
+  justify-self: end;
   color: var(--i-dim);
+  white-space: nowrap;
+}
+
+/* Four context metrics in one ledger: the metric names head the columns,
+   the day's row sits above its average. One alignment replaces four
+   boxes, and "average" is written once as a row label rather than five
+   times inside the numbers. */
+.daysheet-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.daysheet-table th,
+.daysheet-table td {
+  padding: 0 8px 0 0;
+  text-align: right;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+
+.daysheet-table th:last-child,
+.daysheet-table td:last-child {
+  padding-right: 0;
+}
+
+.daysheet-table thead th {
+  padding-bottom: 6px;
+}
+
+.daysheet-col-head,
+.daysheet-row-head {
+  color: var(--i-dim);
+}
+
+.daysheet-table tbody th {
+  width: 34px;
+  text-align: left;
+}
+
+.daysheet-cell-value {
+  padding-bottom: 3px;
+  color: var(--i-text);
+}
+
+.daysheet-cell-avg {
+  color: var(--i-dim);
+}
+
+.daysheet-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .daysheet-footer {
@@ -3420,18 +3456,6 @@
 
   .daysheet-card[data-leaving] {
     transform: none;
-  }
-
-  .daysheet-row {
-    transition:
-      opacity 180ms ease,
-      transform 0.01ms;
-  }
-
-  @starting-style {
-    .daysheet-row {
-      transform: none;
-    }
   }
 
   /* §14 — the volume HUD keeps its fade that says "the level changed" and

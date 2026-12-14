@@ -16,6 +16,10 @@ export interface VolumeHudFillProps {
   onHidden?: () => void;
 }
 
+// Exit length. Faster than the enter spring (~350ms) so the HUD gets out of
+// the way, and matched to the transient card exit language.
+const EXIT_MS = 190;
+
 function useReducedMotion(): boolean {
   const [reduced, setReduced] = useState(
     typeof window !== "undefined" &&
@@ -118,62 +122,77 @@ export function VolumeHudFill({
   const openSpring = useSpring(0, 260, 22, reduced);
   const levelSpring = useSpring(level / 100, 220, 20, reduced);
 
-  const firstRef = useRef(true);
+  // The HUD is event-driven: it opens only when the level or the mute flag
+  // moves away from the value this component last saw. Mounting must not
+  // raise it -- and dev builds double-invoke mount effects, so a "first run"
+  // flag is not enough -- nor must the first snapshot arriving after mount
+  // (level 0 -> the real number) read as a key press.
+  const lastRef = useRef({ level, muted });
+  // The close is latched. The pill is removed the moment the exit ends, and
+  // only a new level/mute change raises it again, so a dropping spring or a
+  // repaint cannot blink a tiny pill back after the card has shut.
+  const [visible, setVisible] = useState(false);
+  // The exit is a transient-style fade plus lift, not a spring shrink. The
+  // shrink clipped the pill down to 120x24 and looked like a cut, so the
+  // pill holds its opened shape and leaves whole.
+  const [closing, setClosing] = useState(false);
   const timerRef = useRef(0);
+  const closeTimerRef = useRef(0);
   const openTargetRef = useRef(0);
-  const wasOpenRef = useRef(false);
   const hiddenFiredRef = useRef(false);
 
-  const openTo = useCallback(
-    (target: number) => {
-      openTargetRef.current = target;
-      openSpring.setTarget(target);
-      if (target === 1) {
-        wasOpenRef.current = true;
-        hiddenFiredRef.current = false;
-      }
-    },
-    [openSpring],
-  );
+  const openTo = useCallback(() => {
+    window.clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = 0;
+    openTargetRef.current = 1;
+    openSpring.setTarget(1);
+    setClosing(false);
+    setVisible(true);
+    hiddenFiredRef.current = false;
+  }, [openSpring]);
 
-  // Auto-collapse: open on every level/muted change, restart timer.
+  const closeHud = useCallback(() => {
+    openTargetRef.current = 0;
+    setClosing(true);
+    window.clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = window.setTimeout(() => {
+      setVisible(false);
+      setClosing(false);
+      // Reset the open spring out of sight, so the next open starts fresh.
+      openSpring.setTarget(0);
+      if (!hiddenFiredRef.current) {
+        hiddenFiredRef.current = true;
+        onHidden?.();
+      }
+    }, EXIT_MS);
+  }, [openSpring, onHidden]);
+
+  // Auto-collapse: open on every real level/muted change, restart the timer.
   useEffect(() => {
-    if (firstRef.current) {
-      firstRef.current = false;
-      levelSpring.setTarget(level / 100);
-      return;
-    }
     levelSpring.setTarget(level / 100);
-    openTo(1);
+    const last = lastRef.current;
+    lastRef.current = { level, muted };
+    if (last.level === level && last.muted === muted) return;
+    openTo();
     window.clearTimeout(timerRef.current);
-    timerRef.current = window.setTimeout(() => {
-      openTo(0);
-    }, hideAfter);
+    timerRef.current = window.setTimeout(closeHud, hideAfter);
     return () => window.clearTimeout(timerRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [level, muted, hideAfter]);
 
-  // onHidden when closing finishes.
   useEffect(() => {
-    if (
-      openTargetRef.current === 0 &&
-      openSpring.value === 0 &&
-      wasOpenRef.current &&
-      !hiddenFiredRef.current
-    ) {
-      hiddenFiredRef.current = true;
-      wasOpenRef.current = false;
-      onHidden?.();
-    }
-  }, [openSpring.value, onHidden]);
-
-  useEffect(() => () => window.clearTimeout(timerRef.current), []);
+    return () => {
+      window.clearTimeout(timerRef.current);
+      window.clearTimeout(closeTimerRef.current);
+    };
+  }, []);
 
   // Time for wave. The loop runs only while the HUD is visible: this
   // component is always mounted, and an unconditional 60fps setState for a
   // hidden pill would re-render it forever.
   const [t, setT] = useState(0);
-  const waveActive = openSpring.value > 0.001 || openTargetRef.current === 1;
+  const waveActive =
+    visible && (openSpring.value > 0.001 || openTargetRef.current === 1);
   useEffect(() => {
     if (reduced || !waveActive) {
       if (reduced) setT(0);
@@ -188,10 +207,14 @@ export function VolumeHudFill({
     return () => cancelAnimationFrame(raf);
   }, [reduced, waveActive]);
 
-  const openUsed = Math.min(1.15, Math.max(0, openSpring.value));
- const w = 120 + 90 * openUsed;
-const h = 24 + 20 * openUsed;
-const r = 8 + 8 * openUsed;
+  // While closing the pill keeps its opened shape: the fade and lift do the
+  // leaving, so there is no shrink frame that reads as a pop.
+  const openUsed = closing
+    ? 1
+    : Math.min(1.15, Math.max(0, openSpring.value));
+  const w = 120 + 90 * openUsed;
+  const h = 24 + 20 * openUsed;
+  const r = 8 + 8 * openUsed;
 
   const levelVal = Math.min(1.04, Math.max(0, levelSpring.value));
   const top = h - levelVal * (h - 4) * openUsed;
@@ -245,10 +268,10 @@ const r = 8 + 8 * openUsed;
 
   // Hide completely when closed so no idle black notch overlaps the real notch.
   // The component stays mounted, so reopen on level/muted change still works.
-  if (openTargetRef.current === 0 && openSpring.value <= 0.001) return null;
+  if (!visible) return null;
 
   return (
-    <div className="vhf">
+    <div className="vhf" data-closing={closing ? "true" : undefined}>
       <svg
         width={w + 12}
         height={h}

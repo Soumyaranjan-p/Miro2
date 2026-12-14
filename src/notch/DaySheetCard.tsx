@@ -4,7 +4,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type ReactNode,
 } from "react";
 
 import { useModel } from "../app/model";
@@ -16,15 +15,7 @@ import {
 } from "../app/format";
 import { notchCardHeight } from "../ipc/client";
 import type { DaySheetCard as CardData } from "../ipc/types";
-import {
-  CloseIcon,
-  FocusIcon,
-  MusicIcon,
-  RepeatIcon,
-  TodoIcon,
-  UsageIcon,
-  WaterIcon,
-} from "../ui/icons";
+import { CloseIcon } from "../ui/icons";
 
 const dateFmt = new Intl.DateTimeFormat("en-GB", {
   weekday: "short",
@@ -38,64 +29,58 @@ function formatCardDate(date: string): string {
   return dateFmt.format(new Date(year, month - 1, day));
 }
 
-interface Row {
+interface Metric {
   label: string;
-  /** Row glyph in its well: scanning aid, the app's own icon set. */
-  icon: ReactNode;
-  /** Raw metric; null renders "No data" and never animates. */
+  /** The day's own number; null renders "no data" and never animates. */
   value: number | null;
   format: (value: number) => string;
   suffix: string;
-  average: string | null;
+  /** Recent average, same metric. Null keeps the cell honest. */
+  average: number | null;
+  averageFormat: (value: number) => string;
 }
 
 const fmtFocus = (value: number) => formatFocusMs(value);
 const fmtWater = (value: number) => formatWaterMl(value);
 const fmtTokens = (value: number) => formatTokenCount(value);
-const fmtSessions = (value: number) => {
+const fmtRounds = (value: number) => {
   const rounded = Math.round(value);
-  return `${rounded} session${rounded === 1 ? "" : "s"}`;
+  return `${rounded} round${rounded === 1 ? "" : "s"}`;
 };
 const fmtCountInt = (value: number) => `${Math.round(value)}`;
 
-function rowsFor(card: CardData): Row[] {
-  return [
-    {
-      label: "Focus",
-      icon: <FocusIcon size={13} aria-hidden="true" />,
-      value: card.focusMs,
-      format: fmtFocus,
-      suffix: "",
-      average:
-        card.focusMs !== null && card.averages.focusMs !== null
-          ? `avg ${formatFocusMs(card.averages.focusMs)}`
-          : null,
-    },
-    {
-      label: "Rounds",
-      icon: <RepeatIcon size={13} aria-hidden="true" />,
-      value: card.focusRounds,
-      format: fmtSessions,
-      suffix: "",
-      average:
-        card.focusRounds !== null && card.averages.focusRounds !== null
-          ? `avg ${formatCount(card.averages.focusRounds)}`
-          : null,
-    },
+function groupsFor(card: CardData): {
+  focus: Metric;
+  rounds: Metric;
+  metrics: Metric[];
+} {
+  const focus: Metric = {
+    label: "Focus",
+    value: card.focusMs,
+    format: fmtFocus,
+    suffix: "",
+    average: card.averages.focusMs,
+    averageFormat: fmtFocus,
+  };
+  const rounds: Metric = {
+    label: "Rounds",
+    value: card.focusRounds,
+    format: fmtRounds,
+    suffix: "",
+    average: card.averages.focusRounds,
+    averageFormat: formatCount,
+  };
+  const metrics: Metric[] = [
     {
       label: "Water",
-      icon: <WaterIcon size={13} aria-hidden="true" />,
       value: card.waterMl,
       format: fmtWater,
       suffix: "",
-      average:
-        card.waterMl !== null && card.averages.waterMl !== null
-          ? `avg ${formatWaterMl(card.averages.waterMl)}`
-          : null,
+      average: card.averages.waterMl,
+      averageFormat: fmtWater,
     },
     {
       label: "Tasks",
-      icon: <TodoIcon size={13} aria-hidden="true" />,
       value: card.tasksDone,
       format: fmtCountInt,
       suffix:
@@ -104,34 +89,27 @@ function rowsFor(card: CardData): Row[] {
           : card.tasksTotal === null
             ? " done"
             : ` of ${card.tasksTotal}`,
-      average:
-        card.tasksDone !== null && card.averages.tasksDone !== null
-          ? `avg ${formatCount(card.averages.tasksDone)} done`
-          : null,
+      average: card.averages.tasksDone,
+      averageFormat: formatCount,
     },
     {
       label: "Claude",
-      icon: <UsageIcon size={13} aria-hidden="true" />,
       value: card.claudeTotal,
       format: fmtTokens,
-      suffix: card.claudeTotal === null ? "" : " tokens",
-      average:
-        card.claudeTotal !== null && card.averages.claudeTokens !== null
-          ? `avg ${formatTokenCount(card.averages.claudeTokens)}`
-          : null,
+      suffix: "",
+      average: card.averages.claudeTokens,
+      averageFormat: formatTokenCount,
     },
     {
       label: "Tracks",
-      icon: <MusicIcon size={13} aria-hidden="true" />,
       value: card.tracksPlayed,
       format: fmtCountInt,
       suffix: "",
-      average:
-        card.tracksPlayed !== null && card.averages.tracksPlayed !== null
-          ? `avg ${formatCount(card.averages.tracksPlayed)}`
-          : null,
+      average: card.averages.tracksPlayed,
+      averageFormat: formatCount,
     },
   ];
+  return { focus, rounds, metrics };
 }
 
 /**
@@ -189,15 +167,19 @@ function AnimatedValue({
     };
   }, [value, delayMs]);
 
-  return <>{display === null ? "No data" : format(display)}</>;
+  return <>{display === null ? "no data" : format(display)}</>;
 }
 
 /**
  * The end-of-day card: one sheet day against its own recent averages,
- * in the notch's own ink. Values are neutral on purpose: an average is
- * context, not a grade, and unknown metrics read "No data" instead of
- * a fabricated zero. The card covers the expanded island while it is
- * up; dismissing (button or Escape) is recorded in the log.
+ * in the notch's own ink. Focus leads as the one result; the other four
+ * metrics read as a ledger, metric names as column heads, the day on one
+ * row and its average directly beneath. That alignment lets the eye
+ * compare across metrics in one pass, and says "average" once as a row
+ * label instead of five times inside the numbers. Unknown metrics read
+ * "no data" instead of a fabricated zero. One word per thing: the average is
+ * "Avg" in the lead and in the row head, and every missing number reads
+ * "no data".
  */
 export function DaySheetCard() {
   const { daySheet, dismissDaySheetCard } = useModel();
@@ -244,7 +226,7 @@ export function DaySheetCard() {
 
   if (!card) return null;
 
-  const rows = rowsFor(card);
+  const { focus, rounds, metrics } = groupsFor(card);
   const dayWord = card.consistencyTotal === 1 ? "day" : "days";
 
   return (
@@ -271,35 +253,74 @@ export function DaySheetCard() {
         </button>
       </div>
 
+      <div className="daysheet-lead">
+        <span className="t-label daysheet-lead-label">{focus.label}</span>
+        {focus.average !== null && (
+          <span className="t-label tnum daysheet-lead-avg">
+            Avg {focus.averageFormat(focus.average)}
+          </span>
+        )}
+        <span className="t-display tnum daysheet-hero">
+          <AnimatedValue value={focus.value} format={focus.format} delayMs={60} />
+        </span>
+        <span className="t-label tnum daysheet-rounds">
+          {rounds.value === null ? (
+            "no data"
+          ) : (
+            <AnimatedValue
+              value={rounds.value}
+              format={rounds.format}
+              delayMs={100}
+            />
+          )}
+        </span>
+      </div>
+
       <div className="daysheet-divider" aria-hidden="true" />
 
-      <div className="daysheet-rows">
-        {rows.map((row, index) => (
-          <div
-            className="daysheet-row"
-            key={row.label}
-            style={{ transitionDelay: `${index * 40}ms` }}
-          >
-            <span className="daysheet-iconwell" aria-hidden="true">
-              {row.icon}
-            </span>
-            <span className="t-body daysheet-label">{row.label}</span>
-            <span className="daysheet-values">
-              <span className="t-body tnum daysheet-value">
+      <table className="daysheet-table">
+        <thead>
+          <tr>
+            <th scope="col">
+              <span className="daysheet-sr">Metric</span>
+            </th>
+            {metrics.map((metric) => (
+              <th scope="col" key={metric.label} className="t-label daysheet-col-head">
+                {metric.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row" className="t-label daysheet-row-head">
+              Day
+            </th>
+            {metrics.map((metric, index) => (
+              <td key={metric.label} className="t-title tnum daysheet-cell-value">
                 <AnimatedValue
-                  value={row.value}
-                  format={row.format}
-                  delayMs={index * 40 + 80}
+                  value={metric.value}
+                  format={metric.format}
+                  delayMs={index * 40 + 160}
                 />
-                {row.value !== null && row.suffix}
-              </span>
-              {row.average && (
-                <span className="t-label tnum daysheet-average">{row.average}</span>
-              )}
-            </span>
-          </div>
-        ))}
-      </div>
+                {metric.value !== null && metric.suffix}
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <th scope="row" className="t-label daysheet-row-head">
+              Avg
+            </th>
+            {metrics.map((metric) => (
+              <td key={metric.label} className="t-label tnum daysheet-cell-avg">
+                {metric.average === null
+                  ? "no data"
+                  : metric.averageFormat(metric.average)}
+              </td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
 
       <div className="daysheet-footer">
         <span className="daysheet-dots" aria-hidden="true">
@@ -315,8 +336,7 @@ export function DaySheetCard() {
           ))}
         </span>
         <span className="t-label daysheet-consistency">
-          Active {card.consistencyActive} of the last {card.consistencyTotal}{" "}
-          {dayWord}
+          {card.consistencyActive} of {card.consistencyTotal} {dayWord} active
         </span>
       </div>
     </div>
