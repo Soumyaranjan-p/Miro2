@@ -244,6 +244,16 @@ export async function notchExpand(): Promise<void> {
   await invoke("notch_expand");
 }
 
+/**
+ * Rise from the silver sliver and hold the collapsed pill for `holdMs`.
+ * The transient cards are drawn inside the fixed window, so without this
+ * they have no room above the 4px sliver. Every show extends the hold.
+ */
+export async function notchFlash(holdMs: number): Promise<void> {
+  if (!isTauri) return;
+  await invoke("notch_flash", { holdMs: Math.round(holdMs) });
+}
+
 /** Session prefs from Settings: fullscreen hiding + the auto-hide delay. */
 export async function notchPrefsSet(
   hideOnFullscreen: boolean,

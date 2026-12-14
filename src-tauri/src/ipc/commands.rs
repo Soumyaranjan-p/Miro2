@@ -32,6 +32,16 @@ pub fn notch_expand(runtime: State<'_, NotchRuntime>) {
     runtime.request(NotchPhase::Expanded);
 }
 
+/// Hold the collapsed pill up for `hold_ms`. The transient cards (charging,
+/// Bluetooth) are drawn inside the window, and the resting notch is a 4px
+/// sliver with no room for them, so each card asks the machine to rise and
+/// stay risen until it has been read, the same flash a volume change or a
+/// Wi-Fi join already makes. Extended on every queued card.
+#[tauri::command]
+pub fn notch_flash(runtime: State<'_, NotchRuntime>, hold_ms: u64) {
+    runtime.flash(std::time::Duration::from_millis(hold_ms.clamp(500, 10_000)));
+}
+
 /// The ask card measures itself and asks the notch to be that tall, so a
 /// long command wraps into a card the window actually holds instead of
 /// losing its buttons off the bottom edge. `None` when the card closes.
