@@ -47,6 +47,8 @@ const EXPANDED_HEIGHT: f64 = 190.0;
 /// command with its risk row, its checkbox and its buttons, and no taller.
 const MAX_CARD_HEIGHT: f64 = 640.0;
 const TICK_MS: u64 = 60;
+const REGION_SETTLE_FALLBACK_MS: u64 = 600;
+const HIDE_FADE_MS: u64 = 120;
 const SLOW_TICK_EVERY: u32 = 8;
 /// How often to look for a screenshot overlay. Faster than the fullscreen
 /// poll so a capture freezes the hover machine before its 300 ms collapse
@@ -121,6 +123,10 @@ pub struct NotchRuntime {
     /// a change while the notch rests as a 4px sliver has to raise the
     /// collapsed pill first; the flash holds it up until the card is done.
     flash_until: Mutex<Option<Instant>>,
+    /// Last shell size the frontend reported at spring rest, logical px.
+    /// On a shrink the native clip waits for this size (or the fallback
+    /// deadline) so it does not cut the still-tall shell to the small rect.
+    settled_size: Mutex<Option<(u32, u32)>>,
 }
 
 impl NotchRuntime {
@@ -199,6 +205,16 @@ impl NotchRuntime {
             .and_then(|until| *until)
             .is_some_and(|until| Instant::now() < until)
     }
+
+    pub fn report_shell_settled(&self, width: u32, height: u32) {
+        if let Ok(mut settled) = self.settled_size.lock() {
+            *settled = Some((width.clamp(0, 1950), height.clamp(0, 1200)));
+        }
+    }
+
+    pub fn shell_settled(&self) -> Option<(u32, u32)> {
+        self.settled_size.lock().ok().and_then(|settled| *settled)
+    }
 }
 
 /// Why the window is off-screen. Keeping the two reasons apart matters: a
@@ -256,6 +272,7 @@ fn run(app: AppHandle) {
     let mut capture_hold = false;
     let mut tick: u32 = 0;
     let mut last_flash = false;
+    let mut hide_at_ms: Option<u64> = None;
 
     hide_from_taskbar(&window);
     // A failed first placement or show must not end the thread: the notch
@@ -275,6 +292,17 @@ fn run(app: AppHandle) {
 
         let now_ms = started.elapsed().as_millis() as u64;
         let prefs = runtime.prefs();
+
+        if let Some(hide_at) = hide_at_ms {
+            if now_ms >= hide_at {
+                let _ = window.hide();
+                hide_at_ms = None;
+            }
+        }
+        if visibility == Visibility::Shown {
+            hide_at_ms = None;
+        }
+        apply_pending_shrink_if_ready(&window, &runtime);
 
         // Screenshot tools (PrtScn → Snipping Tool, ShareX, …) draw a
         // full-monitor overlay. Poll for one before the hover machine can
@@ -303,6 +331,7 @@ fn run(app: AppHandle) {
             if visibility == Visibility::HiddenByHotkey {
                 if runtime.is_held() {
                     visibility = Visibility::Shown;
+                    hide_at_ms = None;
                     tracker.force(NotchPhase::Expanded, now_ms);
                     let _ = place(&window, NotchPhase::Expanded, false);
                     let _ = window.show();
@@ -313,11 +342,12 @@ fn run(app: AppHandle) {
             } else if !runtime.is_held() {
                 visibility = Visibility::HiddenByHotkey;
                 tracker.reset();
-                let _ = window.hide();
+                hide_at_ms = Some(now_ms + HIDE_FADE_MS);
                 publish(&window, &runtime, NotchPhase::Hidden);
             }
         } else if visibility == Visibility::HiddenByHotkey {
             visibility = Visibility::Shown;
+            hide_at_ms = None;
             tracker.reset();
             let _ = place(&window, NotchPhase::Sliver, false);
             let _ = window.show();
@@ -340,6 +370,7 @@ fn run(app: AppHandle) {
                         if !fullscreen || !prefs.hide_on_fullscreen || runtime.is_held() =>
                     {
                         visibility = Visibility::Shown;
+                        hide_at_ms = None;
                         if runtime.is_held() {
                             // The card is waiting: straight back over the
                             // video, keyboard focus included.
@@ -361,7 +392,7 @@ fn run(app: AppHandle) {
                     {
                         visibility = Visibility::HiddenByFullscreen;
                         tracker.reset();
-                        let _ = window.hide();
+                        hide_at_ms = Some(now_ms + HIDE_FADE_MS);
                         publish(&window, &runtime, NotchPhase::Hidden);
                     }
                     Visibility::Shown => {
@@ -389,6 +420,7 @@ fn run(app: AppHandle) {
                     )
                 {
                     visibility = Visibility::Shown;
+                    hide_at_ms = None;
                     tracker.force(phase, now_ms);
                     if let Err(err) = apply_phase(
                         &window,
@@ -498,8 +530,10 @@ fn dimensions(phase: NotchPhase, hud: bool) -> (f64, f64) {
 
 /// The shell follows the phase instantly; the window itself never resizes.
 /// `place` moves the fixed window once (position only, no size change), and
-/// `apply_region` puts the click/paint area on the drawn shell. There is no
-/// settle delay: nothing needs to wait for a resize any more.
+/// `apply_region` puts the click/paint area on the drawn shell. Growing
+/// applies the large region at once. Shrinking keeps the old region until
+/// the shell settles (or the fallback deadline), so the clip never cuts the
+/// still-tall shell mid-spring.
 fn apply_phase(
     window: &WebviewWindow,
     phase: NotchPhase,
@@ -508,8 +542,33 @@ fn apply_phase(
     if phase == NotchPhase::Hidden {
         return Ok(());
     }
-
+    if target_is_shrink(window, phase, hud) {
+        if let Ok(mut pending) = PENDING_SHRINK.lock() {
+            *pending = Some(PendingShrink {
+                phase,
+                hud,
+                deadline: Instant::now() + Duration::from_millis(REGION_SETTLE_FALLBACK_MS),
+            });
+        }
+        return move_only(window, phase, hud);
+    }
     place(window, phase, hud)
+}
+
+/// Apply a pending shrink region when the shell has settled near the target
+/// size, or when the fallback deadline has passed. Called on the notch tick.
+fn apply_pending_shrink_if_ready(window: &WebviewWindow, runtime: &NotchRuntime) {
+    let Some(pending) = pending_shrink() else {
+        return;
+    };
+    let settled_ready = runtime
+        .shell_settled()
+        .is_some_and(|size| settled_matches_target(size, pending.phase, pending.hud));
+    if settled_ready || Instant::now() >= pending.deadline {
+        if let Err(err) = place(window, pending.phase, pending.hud) {
+            eprintln!("[notch] pending shrink place failed: {err}");
+        }
+    }
 }
 
 fn place(window: &WebviewWindow, phase: NotchPhase, hud: bool) -> tauri::Result<()> {
@@ -519,8 +578,71 @@ fn place(window: &WebviewWindow, phase: NotchPhase, hud: bool) -> tauri::Result<
 
     let (x, y, width, height) = window_rect(&monitor);
     move_window(window, x, y, width, height)?;
+    clear_pending_shrink();
     apply_region_if_changed(window, &monitor, phase, hud);
     Ok(())
+}
+
+/// A shrink whose small region waits for the shell spring to settle (or the
+/// fallback deadline). The frontend phase flips at the start of the shrink,
+/// so applying the small rect at once cuts the still-tall shell. Growing
+/// applies at once, as before: the large rect first, then the CSS grows in it.
+#[derive(Clone, Copy)]
+struct PendingShrink {
+    phase: NotchPhase,
+    hud: bool,
+    deadline: Instant,
+}
+
+static PENDING_SHRINK: Mutex<Option<PendingShrink>> = Mutex::new(None);
+
+fn pending_shrink() -> Option<PendingShrink> {
+    PENDING_SHRINK.lock().ok().and_then(|pending| *pending)
+}
+
+fn clear_pending_shrink() {
+    if let Ok(mut pending) = PENDING_SHRINK.lock() {
+        *pending = None;
+    }
+}
+
+fn settled_matches_target(settled: (u32, u32), phase: NotchPhase, hud: bool) -> bool {
+    let (width, height) = dimensions(phase, hud);
+    (f64::from(settled.0) - width).abs() <= 2.0 && (f64::from(settled.1) - height).abs() <= 2.0
+}
+
+/// True when the target rect is smaller than the region now cut, in either
+/// axis. The current region is logical px derived from the last rect applied.
+fn target_is_shrink(window: &WebviewWindow, phase: NotchPhase, hud: bool) -> bool {
+    let (target_width, target_height) = dimensions(phase, hud);
+    let last = match LAST_REGION.lock() {
+        Ok(last) => *last,
+        Err(_) => return false,
+    };
+    let Some(last) = last else {
+        return false;
+    };
+    let scale = window
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|monitor| monitor.scale_factor())
+        .unwrap_or(1.0)
+        .max(0.01);
+    let current_width = f64::from(last.right - last.left) / scale;
+    let current_height = f64::from(last.bottom - last.top) / scale;
+    target_width < current_width - 0.5 || target_height < current_height - 0.5
+}
+
+/// Move the fixed window without touching the region: used while a shrink
+/// region is pending, so the shell keeps painting inside the old clip.
+fn move_only(window: &WebviewWindow, phase: NotchPhase, hud: bool) -> tauri::Result<()> {
+    let Some(monitor) = window.primary_monitor()? else {
+        return Ok(());
+    };
+    let _ = (phase, hud);
+    let (x, y, width, height) = window_rect(&monitor);
+    move_window(window, x, y, width, height)
 }
 
 /// The fixed window rect: full width, top-centred on the primary monitor.
@@ -695,6 +817,12 @@ fn move_window(
 }
 
 fn ensure_layout(window: &WebviewWindow, phase: NotchPhase, hud: bool) {
+    // While a shrink waits for the shell to settle, the periodic refresh
+    // must not cut the region early. It still keeps the window position.
+    if pending_shrink().is_some() {
+        let _ = move_only(window, phase, hud);
+        return;
+    }
     let Ok(Some(monitor)) = window.primary_monitor() else {
         return;
     };
@@ -801,5 +929,14 @@ mod tests {
             dimensions(NotchPhase::Expanded, true),
             (EXPANDED_WIDTH, EXPANDED_HEIGHT)
         );
+    }
+
+    #[test]
+    fn settled_size_matches_only_near_the_target() {
+        assert!(settled_matches_target((160, 38), NotchPhase::Collapsed, false));
+        assert!(settled_matches_target((162, 36), NotchPhase::Collapsed, false));
+        assert!(!settled_matches_target((420, 190), NotchPhase::Collapsed, false));
+        assert!(!settled_matches_target((160, 100), NotchPhase::Collapsed, false));
+        assert!(settled_matches_target((160, 4), NotchPhase::Sliver, false));
     }
 }

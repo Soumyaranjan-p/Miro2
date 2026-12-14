@@ -120,6 +120,7 @@ pub fn run() {
             ipc::commands::notch_state,
             ipc::commands::notch_expand,
             ipc::commands::notch_flash,
+            ipc::commands::notch_shell_settled,
             ipc::commands::notch_prefs_set,
             ipc::commands::notch_prefs_get,
             ipc::commands::notch_typing,

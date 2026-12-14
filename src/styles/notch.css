@@ -153,11 +153,8 @@
   padding: 0 var(--i-pad-x);
   opacity: 0;
   pointer-events: none;
-  /* Leaving: the pill outlasts the arriving layout, so the two overlap while
-     both are still drawn. The old order (leave, wait, arrive) left one frame
-     with no content at all: the shell painted black and the pill came in
-     empty. It lingers longest because the expanded rows stagger in. */
-  transition: opacity 200ms var(--ease-fade);
+  transform: scale(0.984);
+  filter: blur(2px);
 }
 
 /* ── expanded layer: rows fade in staggered, scaling from the notch ── */
@@ -169,16 +166,30 @@
   flex-direction: column;
   opacity: 0;
   pointer-events: none;
-  /* Same overlap, timed to the rows' own 100ms exit fade. */
-  transition: opacity 160ms var(--ease-fade);
+  transform: scale(0.984);
+  filter: blur(2px);
+}
+
+/* One layout at a time: the leaving layer is gone in 100ms (softened by the
+   blur above), then the arriving layer fades in. Two sharp layouts at half
+   strength read as doubled clocks and rings, so they never overlap. */
+.island-collapsed,
+.island-expanded {
+  transition:
+    opacity 100ms var(--ease-fade),
+    transform 100ms var(--ease-fade),
+    filter 100ms var(--ease-fade);
 }
 
 .notch-root[data-phase="collapsed"] .island-collapsed,
 .notch-root[data-phase="expanded"] .island-expanded {
   opacity: 1;
-  /* Arrives at once and quickly: content is solid before the leaving layer
-     has finished, so the shell never shows an empty frame. */
-  transition: opacity 90ms var(--ease-fade);
+  transform: scale(1);
+  filter: blur(0);
+  transition:
+    opacity 120ms var(--ease-fade) 100ms,
+    transform 160ms var(--ease-out-quint) 100ms,
+    filter 120ms var(--ease-fade) 100ms;
 }
 
 .notch-root[data-phase="expanded"] .island-expanded {
@@ -190,8 +201,8 @@
   transform-origin: 50% 0;
   opacity: 0;
   transition:
-    transform var(--i-fade-fast) ease-out,
-    opacity var(--i-fade-fast) ease-out;
+    transform var(--i-fade-fast) var(--ease-out-quint),
+    opacity var(--i-fade-fast) var(--ease-fade);
 }
 
 .notch-root[data-phase="expanded"] .island-row {
@@ -199,7 +210,7 @@
   opacity: 1;
   transition:
     transform var(--i-row-duration) var(--ease-out-quint),
-    opacity var(--i-row-duration) ease-out;
+    opacity var(--i-row-duration) var(--ease-fade);
   /* Small stagger, one beat per row. */
   transition-delay: calc(var(--row) * var(--i-stagger));
 }
@@ -3635,6 +3646,8 @@
     height: 8px;
   }
 
+  .island-collapsed,
+  .island-expanded,
   .island-row,
   .island-ring-fill,
   .island-progress-fill,

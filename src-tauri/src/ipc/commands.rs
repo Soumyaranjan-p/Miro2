@@ -42,6 +42,13 @@ pub fn notch_flash(runtime: State<'_, NotchRuntime>, hold_ms: u64) {
     runtime.flash(std::time::Duration::from_millis(hold_ms.clamp(500, 10_000)));
 }
 
+/// Report the shell size at spring rest. On a shrink the native clip waits
+/// for this size so it does not cut the still-tall shell to the small rect.
+#[tauri::command]
+pub fn notch_shell_settled(runtime: State<'_, NotchRuntime>, width: u32, height: u32) {
+    runtime.report_shell_settled(width, height);
+}
+
 /// The ask card measures itself and asks the notch to be that tall, so a
 /// long command wraps into a card the window actually holds instead of
 /// losing its buttons off the bottom edge. `None` when the card closes.

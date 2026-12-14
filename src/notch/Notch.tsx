@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useModel } from "../app/model";
 import { ISLAND_CONFIG } from "./islandConfig";
-import { springPresets } from "../motion/spring";
+import { prefersReducedMotion, springPresets } from "../motion/spring";
 import { useSpringDriver } from "../motion/useSpring";
-import { notchExpand } from "../ipc/client";
+import { notchExpand, notchShellSettled } from "../ipc/client";
 import { DaySheetCard } from "./DaySheetCard";
 import { Island } from "./Island";
 import { TransientLayer } from "./TransientLayer";
@@ -22,22 +22,57 @@ export default function Notch() {
   // and interruption is automatic: the springs keep their live values when
   // the phase flips mid-flight. The momentum preset gives the slight
   // overshoot the spec calls for.
-  const applyRise = useCallback((element: HTMLElement, r: number) => {
-    element.style.setProperty("--r", r.toFixed(4));
-  }, []);
-  const applyExpand = useCallback((element: HTMLElement, e: number) => {
-    element.style.setProperty("--e", e.toFixed(4));
+  const risen = phase === "collapsed" || phase === "expanded";
+  const riseTarget = risen ? 1 : 0;
+  const expandTarget = phase === "expanded" ? 1 : 0;
+  const riseTargetRef = useRef(riseTarget);
+  const expandTargetRef = useRef(expandTarget);
+  riseTargetRef.current = riseTarget;
+  expandTargetRef.current = expandTarget;
+  const lastSettledRef = useRef("");
+  const riseValueRef = useRef(0);
+  const expandValueRef = useRef(0);
+  const [hiddenGone, setHiddenGone] = useState(false);
+
+  const reportSettled = useCallback((element: HTMLElement) => {
+    const rect = element.getBoundingClientRect();
+    const width = Math.round(rect.width);
+    const height = Math.round(rect.height);
+    const key = `${width}x${height}`;
+    if (lastSettledRef.current === key) return;
+    lastSettledRef.current = key;
+    void notchShellSettled(width, height);
   }, []);
 
-  const risen = phase === "collapsed" || phase === "expanded";
+  const applyRise = useCallback(
+    (element: HTMLElement, r: number) => {
+      element.style.setProperty("--r", r.toFixed(4));
+      riseValueRef.current = r;
+      const riseRest = Math.abs(r - riseTargetRef.current) <= 0.0015;
+      const expandRest =
+        Math.abs(expandValueRef.current - expandTargetRef.current) <= 0.0015;
+      if (riseRest && expandRest) reportSettled(element);
+    },
+    [reportSettled],
+  );
+  const applyExpand = useCallback(
+    (element: HTMLElement, e: number) => {
+      element.style.setProperty("--e", e.toFixed(4));
+      expandValueRef.current = e;
+      const expandRest = Math.abs(e - expandTargetRef.current) <= 0.0015;
+      const riseRest = Math.abs(riseValueRef.current - riseTargetRef.current) <= 0.0015;
+      if (expandRest && riseRest) reportSettled(element);
+    },
+    [reportSettled],
+  );
   const bindRise = useSpringDriver(
-    risen ? 1 : 0,
+    riseTarget,
     springPresets.island,
     applyRise,
     0,
   );
   const bindExpand = useSpringDriver(
-    phase === "expanded" ? 1 : 0,
+    expandTarget,
     springPresets.island,
     applyExpand,
     0,
@@ -75,7 +110,18 @@ export default function Notch() {
     void notchExpand();
   }, [cardDate, cardIsCurrent, phase, isPreview]);
 
-  if (phase === "hidden") return null;
+  useEffect(() => {
+    if (phase !== "hidden") {
+      setHiddenGone(false);
+      return;
+    }
+    if (hiddenGone) return;
+    const delay = prefersReducedMotion() ? 1 : 120;
+    const timer = window.setTimeout(() => setHiddenGone(true), delay);
+    return () => window.clearTimeout(timer);
+  }, [phase, hiddenGone]);
+
+  if (phase === "hidden" && hiddenGone) return null;
 
   // The browser preview has no native hover, so mirror the Rust machine
   // here: hover intent rises the sliver, a sustained hover expands, and

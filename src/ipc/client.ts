@@ -254,6 +254,15 @@ export async function notchFlash(holdMs: number): Promise<void> {
   await invoke("notch_flash", { holdMs: Math.round(holdMs) });
 }
 
+/** Report the shell size at spring rest so the native clip can follow a shrink. */
+export async function notchShellSettled(widthPx: number, heightPx: number): Promise<void> {
+  if (!isTauri) return;
+  await invoke("notch_shell_settled", {
+    width: Math.round(widthPx),
+    height: Math.round(heightPx),
+  });
+}
+
 /** Session prefs from Settings: fullscreen hiding + the auto-hide delay. */
 export async function notchPrefsSet(
   hideOnFullscreen: boolean,

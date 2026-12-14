@@ -794,9 +794,9 @@ export function NotchProvider({ children }: { children: ReactNode }) {
       .catch(() => undefined);
   }, []);
 
-  // §16 wayfinding — a fresh expansion always opens on Focus: the notch's
-  // home face is the deep-work timer (the user's last page still wins while
-  // already expanded, and a hidden Focus page is never forced).
+  // A fresh expansion always opens on Music, first in the page order.
+  // The user's last page still wins while already expanded, and a
+  // hidden Music page is never forced.
   const prevPhaseRef = useRef<NotchPhase | null>(null);
   const phase: NotchPhase =
     forcedPhase ?? previewPhase ?? snapshot?.notch.phase ?? "sliver";
@@ -806,9 +806,9 @@ export function NotchProvider({ children }: { children: ReactNode }) {
     prevPhaseRef.current = phase;
     if (!snapshot) return;
     if (prev !== null && prev !== "expanded" && phase === "expanded") {
-      const focusHidden = snapshot.notch.pagesHidden.includes("focus");
-      if (!focusHidden && snapshot.notch.page !== "focus") {
-        setPage("focus");
+      const musicHidden = snapshot.notch.pagesHidden.includes("music");
+      if (!musicHidden && snapshot.notch.page !== "music") {
+        setPage("music");
       }
     }
   }, [phase, snapshot, setPage]);

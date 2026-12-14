@@ -16,11 +16,22 @@ shell, the island layers, the pages, the volume popover and the water tab.
 | 006 | Make the volume rail track the pointer with no lag | MEDIUM | Physicality | DONE |
 | 007 | Stop the page strip sliding under reduced motion | MEDIUM | Accessibility | DONE |
 | 008 | Stop the collapsed and expanded layouts overlapping | LOW | Cohesion | DONE |
+| 009 | Make only one island layout show during a phase change | HIGH | Cohesion, Purpose | DONE |
+| 010 | Make the native clip follow the shell on shrink | HIGH | Interruptibility | DONE |
+| 011 | Use tokens for the island row entrances and exits | MEDIUM | Cohesion, Easing | DONE |
+| 012 | Fade the notch out to Hidden and back in | LOW | Missed opportunity | DONE |
 
 All four plans are executed and `npm run build` passes. Each is independent;
 there are no dependencies and any one can ship alone. 008 changes the feel of
 the app's main entrance, so it needs its own feel check in `npm run tauri dev`.
 Plan 003 is a separate Day Sheet audit (see its own file).
+
+Plans 009–012 are a focused re-audit of the four notch states
+(Sliver → Collapsed → Expanded → Collapsed → Sliver, plus Hidden) at commit
+`c35e9c7`. 009 fixes the double-layout overlap that returned after 008.
+010 fixes the native window clip cutting the shell on shrink. 011 swaps
+built-in row easings for tokens. 012 fades the Hidden pop. Execute in order
+009 → 010 → 011 → 012.
 
 ## Vetted and rejected
 
