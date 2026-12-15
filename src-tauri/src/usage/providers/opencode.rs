@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags};
 
-use super::{calendar_windows, home_dir, AdapterOutput, Provider};
+use super::{AdapterOutput, Provider, calendar_windows, home_dir};
 
 /// Recent sessions are what daily/weekly windows can ever see.
 const ROW_LIMIT: i64 = 2_000;
@@ -56,15 +56,16 @@ impl Provider for Opencode {
 }
 
 fn db_path() -> Option<PathBuf> {
-    home_dir().map(|home| home.join(".local").join("share").join("opencode").join("opencode.db"))
+    home_dir().map(|home| {
+        home.join(".local")
+            .join("share")
+            .join("opencode")
+            .join("opencode.db")
+    })
 }
 
 fn read_entries(path: &PathBuf) -> Option<Vec<(i64, u64)>> {
-    let connection = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .ok()?;
+    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
     connection.busy_timeout(Duration::from_secs(2)).ok()?;
 
     let cutoff = chrono::Utc::now().timestamp_millis() - LOOKBACK_DAYS * 24 * 3_600_000;
@@ -143,9 +144,9 @@ fn timestamp_ms(value: rusqlite::types::Value) -> Option<i64> {
     match value {
         rusqlite::types::Value::Integer(ms) => Some(ms),
         rusqlite::types::Value::Real(ms) => Some(ms as i64),
-        rusqlite::types::Value::Text(text) => {
-            chrono::DateTime::parse_from_rfc3339(&text).ok().map(|time| time.timestamp_millis())
-        }
+        rusqlite::types::Value::Text(text) => chrono::DateTime::parse_from_rfc3339(&text)
+            .ok()
+            .map(|time| time.timestamp_millis()),
         _ => None,
     }
 }

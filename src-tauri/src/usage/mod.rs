@@ -108,11 +108,8 @@ fn run(app: AppHandle) {
                         )
                     })
                     .collect();
-                app.state::<crate::state::daysheet::DaySheetRuntime>().ingest_claude(
-                    &app,
-                    &entries,
-                    crate::focus::now_ms() as i64,
-                );
+                app.state::<crate::state::daysheet::DaySheetRuntime>()
+                    .ingest_claude(&app, &entries, crate::focus::now_ms() as i64);
             }
 
             provider_states.push(ProviderUsage {
@@ -123,7 +120,12 @@ fn run(app: AppHandle) {
             });
         }
 
-        let _ = app.emit("usage:update", UsageState { providers: provider_states });
+        let _ = app.emit(
+            "usage:update",
+            UsageState {
+                providers: provider_states,
+            },
+        );
         thread::sleep(Duration::from_millis(TICK_MS));
     }
 }

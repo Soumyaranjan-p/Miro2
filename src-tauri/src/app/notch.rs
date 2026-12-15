@@ -1,19 +1,17 @@
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use tauri::{
-    AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewWindow,
-};
+use tauri::{AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewWindow};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
-use windows::core::BOOL;
-use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, SetWindowRgn, HGDIOBJ};
+use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, HGDIOBJ, SetWindowRgn};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, GetWindowLongPtrW, GetWindowRect, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_EX_APPWINDOW,
-    WS_EX_TOOLWINDOW,
+    EnumChildWindows, GWL_EXSTYLE, GetWindowLongPtrW, GetWindowRect, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos,
+    WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
+use windows::core::BOOL;
 
 use super::fullscreen::{capture_overlay_active, cursor_position, foreground_is_fullscreen};
 use super::hover::{HoverTracker, NotchPhase};
@@ -315,9 +313,7 @@ fn run(app: AppHandle) {
         // app — can un-show the window. The machine would then lay out a
         // window nobody can see and never show it again, so put it back
         // whenever it is supposed to be up.
-        if visibility == Visibility::Shown
-            && !capture_hold
-            && !window.is_visible().unwrap_or(true)
+        if visibility == Visibility::Shown && !capture_hold && !window.is_visible().unwrap_or(true)
         {
             eprintln!("[notch] window was hidden outside the notch; showing it again");
             let _ = window.show();
@@ -422,11 +418,7 @@ fn run(app: AppHandle) {
                     visibility = Visibility::Shown;
                     hide_at_ms = None;
                     tracker.force(phase, now_ms);
-                    if let Err(err) = apply_phase(
-                        &window,
-                        phase,
-                        runtime.flash_active(),
-                    ) {
+                    if let Err(err) = apply_phase(&window, phase, runtime.flash_active()) {
                         warn_place(&mut warned_place, &err);
                     }
                     let _ = window.show();
@@ -439,8 +431,7 @@ fn run(app: AppHandle) {
                     // forever: the hold reads as "cursor inside" on every
                     // tick and nothing on this path ever releases it.
                     tracker.force(phase, now_ms);
-                    if let Err(err) =
-                        apply_phase(&window, tracker.phase(), runtime.flash_active())
+                    if let Err(err) = apply_phase(&window, tracker.phase(), runtime.flash_active())
                     {
                         warn_place(&mut warned_place, &err);
                     }
@@ -464,8 +455,7 @@ fn run(app: AppHandle) {
 
             // A held notch (user is typing) reads as hovered no matter where
             // the mouse went, so the machine never walks it down mid-input.
-            let inside =
-                cursor_inside(&window, tracker.phase(), flashing) || runtime.is_held();
+            let inside = cursor_inside(&window, tracker.phase(), flashing) || runtime.is_held();
             tracker.set_hide_delay(prefs.auto_hide_delay_ms);
             let phase = if flashing && tracker.phase() == NotchPhase::Collapsed && !inside {
                 // The flash is not hover: the settings hide delay must not
@@ -534,11 +524,7 @@ fn dimensions(phase: NotchPhase, hud: bool) -> (f64, f64) {
 /// applies the large region at once. Shrinking keeps the old region until
 /// the shell settles (or the fallback deadline), so the clip never cuts the
 /// still-tall shell mid-spring.
-fn apply_phase(
-    window: &WebviewWindow,
-    phase: NotchPhase,
-    hud: bool,
-) -> tauri::Result<()> {
+fn apply_phase(window: &WebviewWindow, phase: NotchPhase, hud: bool) -> tauri::Result<()> {
     if phase == NotchPhase::Hidden {
         return Ok(());
     }
@@ -679,13 +665,23 @@ static LAST_REGION: Mutex<Option<RegionRect>> = Mutex::new(None);
 /// part of the window's paint and hit-test state: reapplying an unchanged
 /// rect forces a repaint for nothing, which read as a blink in its own
 /// right.
-fn apply_region_if_changed(window: &WebviewWindow, monitor: &Monitor, phase: NotchPhase, hud: bool) {
+fn apply_region_if_changed(
+    window: &WebviewWindow,
+    monitor: &Monitor,
+    phase: NotchPhase,
+    hud: bool,
+) {
     let (shell_width, shell_height) = dimensions(phase, hud);
     let scale = monitor.scale_factor();
     let width = (shell_width * scale).round().max(1.0) as i32;
     let height = (shell_height * scale).round().max(1.0) as i32;
     let left = (((WINDOW_WIDTH - shell_width) / 2.0) * scale).round() as i32;
-    let rect = RegionRect { left, top: 0, right: left + width, bottom: height };
+    let rect = RegionRect {
+        left,
+        top: 0,
+        right: left + width,
+        bottom: height,
+    };
     let changed = match LAST_REGION.lock() {
         Ok(mut last) => {
             let was = *last;
@@ -855,8 +851,7 @@ fn cursor_inside(window: &WebviewWindow, phase: NotchPhase, hud: bool) -> bool {
 
     let scale = monitor.scale_factor();
     let (shell_width, shell_height) = dimensions(phase, hud);
-    let shell_left =
-        position.x + (((WINDOW_WIDTH - shell_width) / 2.0) * scale).round() as i32;
+    let shell_left = position.x + (((WINDOW_WIDTH - shell_width) / 2.0) * scale).round() as i32;
     let shell_height_px = (shell_height * scale).round() as i32;
 
     let left = shell_left - HOVER_PADDING;
@@ -933,10 +928,26 @@ mod tests {
 
     #[test]
     fn settled_size_matches_only_near_the_target() {
-        assert!(settled_matches_target((160, 38), NotchPhase::Collapsed, false));
-        assert!(settled_matches_target((162, 36), NotchPhase::Collapsed, false));
-        assert!(!settled_matches_target((420, 190), NotchPhase::Collapsed, false));
-        assert!(!settled_matches_target((160, 100), NotchPhase::Collapsed, false));
+        assert!(settled_matches_target(
+            (160, 38),
+            NotchPhase::Collapsed,
+            false
+        ));
+        assert!(settled_matches_target(
+            (162, 36),
+            NotchPhase::Collapsed,
+            false
+        ));
+        assert!(!settled_matches_target(
+            (420, 190),
+            NotchPhase::Collapsed,
+            false
+        ));
+        assert!(!settled_matches_target(
+            (160, 100),
+            NotchPhase::Collapsed,
+            false
+        ));
         assert!(settled_matches_target((160, 4), NotchPhase::Sliver, false));
     }
 }

@@ -13,8 +13,8 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::{
-    collect_jsonl, home_dir, timestamp_to_ms, week_start_ms, AdapterOutput, Provider, TokenCounts,
-    WindowSample,
+    AdapterOutput, Provider, TokenCounts, WindowSample, collect_jsonl, home_dir, timestamp_to_ms,
+    week_start_ms,
 };
 
 /// Token windows are the last 5 hours; files older than this cannot matter.
@@ -117,7 +117,8 @@ impl Provider for Claude {
             .max();
 
         let week_start = week_start_ms(now);
-        let mut week_buckets: std::collections::HashMap<i64, u64> = std::collections::HashMap::new();
+        let mut week_buckets: std::collections::HashMap<i64, u64> =
+            std::collections::HashMap::new();
         for (timestamp, tokens) in &entries {
             *week_buckets.entry(week_start_ms(*timestamp)).or_default() += tokens.total();
         }

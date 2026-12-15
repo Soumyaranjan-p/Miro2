@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::{collect_jsonl, home_dir, AdapterOutput, Provider, WindowSample};
+use super::{AdapterOutput, Provider, WindowSample, collect_jsonl, home_dir};
 
 const FILE_MAX_AGE_DAYS: i64 = 8;
 

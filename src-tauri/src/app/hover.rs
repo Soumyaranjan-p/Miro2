@@ -127,7 +127,7 @@ impl HoverTracker {
 
 #[cfg(test)]
 mod tests {
-    use super::{HoverTracker, NotchPhase, COLLAPSE_DELAY_MS, HIDE_DELAY_MS, HOVER_INTENT_MS};
+    use super::{COLLAPSE_DELAY_MS, HIDE_DELAY_MS, HOVER_INTENT_MS, HoverTracker, NotchPhase};
 
     #[test]
     fn a_quick_pass_never_rises_the_sliver() {
@@ -223,7 +223,10 @@ mod tests {
         tracker.force(NotchPhase::Expanded, 20);
         assert_eq!(tracker.phase(), NotchPhase::Expanded);
         tracker.step(false, 40);
-        assert_eq!(tracker.step(false, 40 + COLLAPSE_DELAY_MS), NotchPhase::Collapsed);
+        assert_eq!(
+            tracker.step(false, 40 + COLLAPSE_DELAY_MS),
+            NotchPhase::Collapsed
+        );
     }
 
     #[test]
@@ -237,6 +240,9 @@ mod tests {
         assert_eq!(tracker.step(false, 1000), NotchPhase::Sliver);
         // Re-entering starts its own intent clock.
         assert_eq!(tracker.step(true, 1000), NotchPhase::Sliver);
-        assert_eq!(tracker.step(true, 1000 + HOVER_INTENT_MS), NotchPhase::Collapsed);
+        assert_eq!(
+            tracker.step(true, 1000 + HOVER_INTENT_MS),
+            NotchPhase::Collapsed
+        );
     }
 }

@@ -18,9 +18,9 @@ mod power;
 mod state;
 mod system;
 pub mod tiling;
-mod windows;
-mod wifi;
 mod usage;
+mod wifi;
+mod windows;
 
 /// Tray left-click (and the menu's show/hide): a click peeks the island
 /// open or sinks it back to the pill; while the notch is switched off by
@@ -112,6 +112,7 @@ fn setup_tray(app: &AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(app::notch::NotchRuntime::default())
@@ -215,19 +216,19 @@ pub fn run() {
             // fallback control, so a failed registration must not stop the app
             // from starting.
             let shortcut = "ctrl+alt+shift+n".parse::<Shortcut>()?;
-            if let Err(err) = app.global_shortcut().on_shortcut(
-                shortcut,
-                |app, _shortcut, event| {
-                    if event.state() == ShortcutState::Pressed {
-                        let runtime = app.state::<app::notch::NotchRuntime>();
-                        let disabled = runtime.toggle_disabled();
-                        eprintln!(
-                            "[hotkey] notch {} (ctrl+alt+shift+n)",
-                            if disabled { "off" } else { "on" }
-                        );
-                    }
-                },
-            ) {
+            if let Err(err) =
+                app.global_shortcut()
+                    .on_shortcut(shortcut, |app, _shortcut, event| {
+                        if event.state() == ShortcutState::Pressed {
+                            let runtime = app.state::<app::notch::NotchRuntime>();
+                            let disabled = runtime.toggle_disabled();
+                            eprintln!(
+                                "[hotkey] notch {} (ctrl+alt+shift+n)",
+                                if disabled { "off" } else { "on" }
+                            );
+                        }
+                    })
+            {
                 eprintln!("[hotkey] ctrl+alt+shift+n not registered: {err}");
             }
             Ok(())

@@ -126,9 +126,7 @@ impl StateRuntime {
             let _ = app.emit("water:update", water::water_state(&state.water));
             // The session counter rolled to zero; the focus page needs the
             // live timer with the fresh count, not a bare stats block.
-            let live = app
-                .state::<crate::focus::FocusRuntime>()
-                .live(app);
+            let live = app.state::<crate::focus::FocusRuntime>().live(app);
             let _ = app.emit("focus:update", live);
         }
         (state, rolled)

@@ -16,28 +16,27 @@
 //! Poll cadence follows the notch phase: 500 ms while the notch shows (so the
 //! scrubber tracks YouTube within half a second), 1 s collapsed, 2 s hidden.
 
-use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::sync::Mutex;
+use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::thread;
 use std::time::Duration;
 
-use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use tauri::{AppHandle, Emitter, Manager};
 use windows::Media::Control::{
-    GlobalSystemMediaTransportControlsSession, GlobalSystemMediaTransportControlsSessionManager as SessionManager,
+    GlobalSystemMediaTransportControlsSession,
+    GlobalSystemMediaTransportControlsSessionManager as SessionManager,
     GlobalSystemMediaTransportControlsSessionMediaProperties as SessionMediaProperties,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
 };
 use windows::Storage::Streams::DataReader;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_LIMITED_INFORMATION,
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, KEYBDINPUT, INPUT, INPUT_KEYBOARD, KEYEVENTF_KEYUP, VK_LEFT, VK_RIGHT,
-    VIRTUAL_KEY,
+    INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_LEFT, VK_RIGHT,
 };
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
@@ -90,9 +89,7 @@ pub struct MediaRuntime {
 impl MediaRuntime {
     /// Pair this with the receiver handed to [`spawn`].
     pub fn new(tx: Sender<MediaCommand>) -> Self {
-        Self {
-            tx: Mutex::new(tx),
-        }
+        Self { tx: Mutex::new(tx) }
     }
 
     pub fn send(&self, command: MediaCommand) -> Result<(), String> {
@@ -339,16 +336,17 @@ fn seek_session(
     };
     let _ = app.emit(
         "media:update",
-        Some(read_current_state(session, &timeline, &mut ArtworkCache::default())),
+        Some(read_current_state(
+            session,
+            &timeline,
+            &mut ArtworkCache::default(),
+        )),
     );
 }
 
 /// Degrade to ±5 s arrow presses at the browser. YouTube nudges 5 s per press
 /// and caps one seek at 5 minutes.
-fn arrow_key_fallback(
-    session: &GlobalSystemMediaTransportControlsSession,
-    target_ms: u64,
-) {
+fn arrow_key_fallback(session: &GlobalSystemMediaTransportControlsSession, target_ms: u64) {
     let Ok(timeline) = session.GetTimelineProperties() else {
         return;
     };
@@ -431,7 +429,8 @@ fn foreground_is_browser() -> bool {
         return false;
     }
 
-    let Ok(process) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }) else {
+    let Ok(process) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
+    else {
         return false;
     };
 
@@ -497,7 +496,9 @@ fn read_current_state(
     let artist = text(properties.Artist());
     let end = millis(timeline.EndTime());
     let playing = matches!(
-        session.GetPlaybackInfo().and_then(|info| info.PlaybackStatus()),
+        session
+            .GetPlaybackInfo()
+            .and_then(|info| info.PlaybackStatus()),
         Ok(PlaybackStatus::Playing)
     );
     let position = live_position_ms(timeline, playing, end);
@@ -595,15 +596,15 @@ fn sniff_mime(bytes: &[u8]) -> Option<&'static str> {
 }
 
 fn text(value: windows::core::Result<windows::core::HSTRING>) -> String {
-    value.map(|value| value.to_string()).unwrap_or_default().trim().to_string()
+    value
+        .map(|value| value.to_string())
+        .unwrap_or_default()
+        .trim()
+        .to_string()
 }
 
 fn non_empty(value: String) -> Option<String> {
-    if value.is_empty() {
-        None
-    } else {
-        Some(value)
-    }
+    if value.is_empty() { None } else { Some(value) }
 }
 
 /// `TimeSpan` counts 100ns ticks; a negative value means "not seekable yet".
@@ -660,11 +661,7 @@ fn live_position_ms(
     };
 
     // An unknown duration must not pin the position to zero.
-    if end > 0 {
-        at.min(end)
-    } else {
-        at
-    }
+    if end > 0 { at.min(end) } else { at }
 }
 
 #[cfg(test)]

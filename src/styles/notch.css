@@ -3698,3 +3698,227 @@
   }
 
 }
+
+/* ── update prompt: the transient plate, with actions ──
+   Same raised card as the charging and Bluetooth cards, wider because it
+   carries two keys. The well holds the state icon, the copy holds the version
+   and the progress track, and the actions sit at the right edge. Pointer
+   events stay on the card only, so the rest of the island keeps working. */
+.update-prompt {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  z-index: 8;
+  pointer-events: none;
+}
+
+.update-prompt-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: min(372px, calc(100% - var(--space-4)));
+  min-width: 0;
+  padding: 8px 8px 8px 10px;
+  border-radius: 10px;
+  background: rgb(var(--ink) / 0.94);
+  box-shadow:
+    inset 0 0 0 1px rgb(var(--paper) / 0.11),
+    inset 0 1px 0 rgb(255 255 255 / 0.05),
+    0 6px 16px rgb(0 0 0 / 0.42);
+  pointer-events: auto;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    transform 260ms var(--ease-cocoa),
+    opacity 220ms var(--ease-out-quint);
+}
+
+@starting-style {
+  .update-prompt-card {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.96);
+  }
+}
+
+.update-prompt-well {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 7px;
+  background: rgb(var(--accent) / 0.18);
+  color: rgb(var(--accent) / 0.95);
+}
+
+.update-prompt-well svg {
+  width: 14px;
+  height: 14px;
+}
+
+.update-prompt-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.update-prompt-head {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.update-prompt-title {
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.update-prompt-sub {
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The download track speaks the progress rail's language: a 4px rail with a
+   white fill that scales from the left edge. */
+.update-prompt-track {
+  position: relative;
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: rgb(var(--paper) / 0.16);
+  overflow: hidden;
+}
+
+.update-prompt-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--text-primary);
+  transform-origin: 0 50%;
+  transition: transform 180ms var(--ease-out-quint);
+}
+
+.update-prompt-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.update-prompt-primary,
+.update-prompt-quiet {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  cursor: pointer;
+  transition:
+    background-color 140ms ease-out,
+    color 140ms ease-out,
+    opacity 140ms ease-out,
+    transform 100ms ease-out;
+}
+
+.update-prompt-primary {
+  background: var(--text-primary);
+  color: #000;
+}
+
+.update-prompt-primary:hover:not(:disabled) {
+  background: rgb(var(--paper) / 0.88);
+}
+
+.update-prompt-primary:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.update-prompt-primary:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.update-prompt-quiet {
+  background: rgb(var(--paper) / 0.1);
+  color: var(--text-secondary);
+}
+
+.update-prompt-quiet:hover:not(:disabled) {
+  background: rgb(var(--paper) / 0.16);
+  color: var(--text-primary);
+}
+
+.update-prompt-quiet:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.update-prompt-quiet:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.update-prompt-card[data-status="error"] .update-prompt-well {
+  background: rgb(var(--paper) / 0.08);
+  color: var(--text-secondary);
+}
+
+/* Collapsed, the card has no room for the quiet key: the filled action and
+   the version stay, the sub line steps aside. */
+.update-prompt[data-phase="collapsed"] .update-prompt-quiet,
+.update-prompt[data-phase="collapsed"] .update-prompt-sub {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .update-prompt-card,
+  .update-prompt-fill {
+    transition: none;
+  }
+}
+
+/* Download, install and done states. The fill now moves in longer smooth
+   steps, so chunk reports read as one motion instead of jumps. When the
+   server sends no total size, the fill slides as a moving block. */
+.update-prompt-fill {
+  transition: transform 320ms linear;
+}
+
+.update-prompt-fill[data-indeterminate="true"] {
+  inset: auto;
+  left: 0;
+  width: 38%;
+  transform: none !important;
+  animation: update-prompt-slide 1.15s var(--ease-in-out-cubic, ease-in-out) infinite alternate;
+}
+
+@keyframes update-prompt-slide {
+  from { translate: 0 0; }
+  to { translate: 163% 0; }
+}
+
+.update-prompt-done {
+  color: var(--text-secondary);
+  padding: 0 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .update-prompt-fill[data-indeterminate="true"] {
+    animation: none;
+    width: 100%;
+  }
+  .update-prompt-fill {
+    transition: none;
+  }
+}

@@ -8,6 +8,7 @@ import { notchExpand, notchShellSettled } from "../ipc/client";
 import { DaySheetCard } from "./DaySheetCard";
 import { Island } from "./Island";
 import { TransientLayer } from "./TransientLayer";
+import { UpdatePrompt } from "./UpdatePrompt";
 import { VolumeHudFill } from "./VolumeHudFill";
 import { WifiHudPulse } from "./WifiHudPulse";
 
@@ -186,6 +187,7 @@ export default function Notch() {
         <Island />
         {daySheet.card && phase === "expanded" && <DaySheetCard />}
         <TransientLayer />
+        <UpdatePrompt />
         <VolumeHudFill
           level={snapshot?.volume.volume ?? 0}
           muted={snapshot?.volume.muted ?? false}

@@ -58,9 +58,7 @@ fn run(app: AppHandle) {
 
 /// The drive the OS lives on: C:\ when it is mounted, otherwise the largest
 /// fixed disk, so the Storage meter always means something.
-fn system_disk(
-    disks: &Disks,
-) -> Option<&sysinfo::Disk> {
+fn system_disk(disks: &Disks) -> Option<&sysinfo::Disk> {
     let list = disks.list();
     let system = list
         .iter()

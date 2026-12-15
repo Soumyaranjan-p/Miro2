@@ -1,15 +1,14 @@
 use tauri::{Monitor, WebviewWindow};
-use windows::core::{BOOL, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
 use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_LIMITED_INFORMATION,
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
-use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
+use windows::Win32::UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowRect,
     GetWindowThreadProcessId, IsWindowVisible, IsZoomed,
 };
+use windows::core::{BOOL, PWSTR};
 
 /// Screenshot and screen-recording tools paint a transient, topmost overlay
 /// over the whole monitor. That looks exactly like a fullscreen app to
@@ -136,9 +135,7 @@ fn process_name(hwnd: HWND) -> Option<String> {
         result.ok()?;
 
         let path = String::from_utf16_lossy(&buffer[..length as usize]);
-        path.rsplit(['\\', '/'])
-            .next()
-            .map(str::to_ascii_lowercase)
+        path.rsplit(['\\', '/']).next().map(str::to_ascii_lowercase)
     }
 }
 

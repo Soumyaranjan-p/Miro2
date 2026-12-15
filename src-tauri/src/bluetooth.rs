@@ -25,10 +25,7 @@ const TICK_MS: u64 = 3_000;
 const SELECTOR: &str = "(System.Devices.AepCategory:=\"AudioRenderer\") \
 AND (System.Devices.Aep.IsConnected:=System.StructuredQueryType.Boolean#True)";
 
-const PROPERTIES: [&str; 2] = [
-    "System.ItemNameDisplay",
-    "System.Devices.AepBattery_Level",
-];
+const PROPERTIES: [&str; 2] = ["System.ItemNameDisplay", "System.Devices.AepBattery_Level"];
 
 pub fn spawn(app: AppHandle) {
     thread::Builder::new()
@@ -56,7 +53,10 @@ fn run(app: AppHandle) {
 
 fn read_devices() -> Option<BluetoothState> {
     let keys = IIterable::<HSTRING>::from(
-        PROPERTIES.iter().map(|key| HSTRING::from(*key)).collect::<Vec<_>>(),
+        PROPERTIES
+            .iter()
+            .map(|key| HSTRING::from(*key))
+            .collect::<Vec<_>>(),
     );
 
     let collection = DeviceInformation::FindAllAsyncAqsFilterAndAdditionalProperties(
@@ -70,15 +70,16 @@ fn read_devices() -> Option<BluetoothState> {
     Some(BluetoothState { devices })
 }
 
-fn read_collection(
-    collection: &DeviceInformationCollection,
-) -> Option<Vec<BluetoothDeviceState>> {
+fn read_collection(collection: &DeviceInformationCollection) -> Option<Vec<BluetoothDeviceState>> {
     let size = collection.Size().ok()?;
     let mut devices = Vec::new();
 
     for index in 0..size {
         let device = collection.GetAt(index).ok()?;
-        let name = device.Name().map(|name| name.to_string()).unwrap_or_default();
+        let name = device
+            .Name()
+            .map(|name| name.to_string())
+            .unwrap_or_default();
         if name.is_empty() {
             continue;
         }

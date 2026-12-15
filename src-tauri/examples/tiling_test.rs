@@ -15,19 +15,19 @@
 use std::thread::sleep;
 use std::time::Duration;
 
-use windows::core::BOOL;
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
 use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
-    IsIconic, IsZoomed, SetWindowPos, ShowWindow, HWND_TOP, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE,
-    SW_RESTORE, SW_SHOW,
+    HWND_TOP, IsIconic, IsZoomed, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SetWindowPos, ShowWindow,
 };
+use windows::core::BOOL;
 
-use miro_lib::tiling::{apply_debug, restore, NormRect};
+use miro_lib::tiling::{NormRect, apply_debug, restore};
 
 fn layout_by_name(name: &str) -> Option<Vec<NormRect>> {
     let r = |x: f64, y: f64, w: f64, h: f64| NormRect { x, y, w, h };
@@ -200,15 +200,17 @@ fn main() {
     let mut picked: Vec<Found> = Vec::new();
     let mut used: Vec<isize> = Vec::new();
     for pattern in &patterns {
-        match collector
-            .found
-            .iter()
-            .find(|w| !used.contains(&(w.hwnd.0 as isize)) && w.process.to_lowercase().contains(pattern.as_str()))
-        {
+        match collector.found.iter().find(|w| {
+            !used.contains(&(w.hwnd.0 as isize))
+                && w.process.to_lowercase().contains(pattern.as_str())
+        }) {
             Some(w) => {
                 used.push(w.hwnd.0 as isize);
                 picked.push(w.clone());
-                println!("pattern {pattern:<18} -> {} | {} | pid {}", w.process, w.title, w.pid);
+                println!(
+                    "pattern {pattern:<18} -> {} | {} | pid {}",
+                    w.process, w.title, w.pid
+                );
             }
             None => eprintln!("pattern {pattern:<18} -> NO MATCHING WINDOW"),
         }
@@ -267,7 +269,10 @@ fn main() {
         for name in ["grid-2x2", "2cols", "3cols"] {
             let lay = layout_by_name(name).unwrap();
             match apply_debug(&lay, 8) {
-                Ok((a, _)) => println!("[restore-test] applied {name}: moved={} found={}", a.moved, a.found),
+                Ok((a, _)) => println!(
+                    "[restore-test] applied {name}: moved={} found={}",
+                    a.moved, a.found
+                ),
                 Err(e) => {
                     eprintln!("[restore-test] apply {name} failed: {e}");
                     std::process::exit(1);
@@ -292,12 +297,23 @@ fn main() {
                 "[restore-test] {} | {} | orig ({},{})-({},{}) max={} -> now ({},{})-({},{}) max={} | {}",
                 w.process,
                 short_title(&w.title, 30),
-                orig.left, orig.top, orig.right, orig.bottom, orig.maximized,
-                now.left, now.top, now.right, now.bottom, now.maximized,
+                orig.left,
+                orig.top,
+                orig.right,
+                orig.bottom,
+                orig.maximized,
+                now.left,
+                now.top,
+                now.right,
+                now.bottom,
+                now.maximized,
                 if ok { "PASS" } else { "FAIL" }
             );
         }
-        println!("[restore-test] {}", if all_ok { "ALL PASS" } else { "FAILURES ABOVE" });
+        println!(
+            "[restore-test] {}",
+            if all_ok { "ALL PASS" } else { "FAILURES ABOVE" }
+        );
         std::process::exit(if all_ok { 0 } else { 1 });
     }
 
@@ -324,16 +340,25 @@ fn main() {
             p.index,
             app_of(&picked, p),
             short_title(&p.title, 33),
-            p.target.left, p.target.top, p.target.right, p.target.bottom,
-            p.actual.left, p.actual.top, p.actual.right, p.actual.bottom,
+            p.target.left,
+            p.target.top,
+            p.target.right,
+            p.target.bottom,
+            p.actual.left,
+            p.actual.top,
+            p.actual.right,
+            p.actual.bottom,
             p.resized,
-            p.min_width, p.min_height,
+            p.min_width,
+            p.min_height,
             p.status,
             p.hung,
             p.cloaked,
             p.responded_ms,
             p.black_start_pct,
-            p.black_end_pct.map(|v| v.to_string()).unwrap_or_else(|| "?".into()),
+            p.black_end_pct
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "?".into()),
         );
     }
 }
@@ -342,7 +367,13 @@ fn short_title(title: &str, max: usize) -> String {
     if title.chars().count() <= max {
         title.to_string()
     } else {
-        format!("{}…", title.chars().take(max.saturating_sub(1)).collect::<String>())
+        format!(
+            "{}…",
+            title
+                .chars()
+                .take(max.saturating_sub(1))
+                .collect::<String>()
+        )
     }
 }
 

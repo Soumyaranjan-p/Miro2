@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Cpu,
+  Download,
   Droplet,
   FileText,
   Folder,
@@ -25,6 +26,7 @@ import {
   Play,
   Plus,
   Repeat,
+  RotateCw,
   Settings2,
   SkipBack,
   SkipForward,
@@ -83,6 +85,8 @@ export const MinusIcon = miroIcon(Minus);
 export const RepeatIcon = miroIcon(Repeat);
 export const CloseIcon = miroIcon(X);
 export const UndoIcon = miroIcon(Undo2);
+export const UpdateDownloadIcon = miroIcon(Download);
+export const UpdateRetryIcon = miroIcon(RotateCw);
 export const PencilIcon = miroIcon(Pencil);
 
 /* Transient state icons — charger, headphones, Wi-Fi. Same set, same stroke. */

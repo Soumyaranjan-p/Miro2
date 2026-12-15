@@ -212,8 +212,11 @@ fn record_mut<'a>(file: &'a mut DaySheetFile, date: &str, observed: bool) -> &'a
         });
     // Keep the file readable in date order regardless of event order.
     file.days.sort_by(|a, b| a.date.cmp(&b.date));
-    let sorted =
-        file.days.iter().position(|record| record.date == date).unwrap_or(position);
+    let sorted = file
+        .days
+        .iter()
+        .position(|record| record.date == date)
+        .unwrap_or(position);
     &mut file.days[sorted]
 }
 
@@ -336,7 +339,10 @@ fn backup_before_rewrite(path: &std::path::Path, suffix: &str) {
 /// the total preserved under `input`, so `total()` still reads the same.
 fn migrate_v1_to_v2(mut value: serde_json::Value) -> serde_json::Value {
     value["version"] = serde_json::json!(2);
-    if let Some(days) = value.get_mut("days").and_then(serde_json::Value::as_array_mut) {
+    if let Some(days) = value
+        .get_mut("days")
+        .and_then(serde_json::Value::as_array_mut)
+    {
         for day in days {
             let total = day.get("claudeTokens").and_then(serde_json::Value::as_u64);
             if let Some(total) = total {
@@ -356,7 +362,10 @@ fn migrate_v1_to_v2(mut value: serde_json::Value) -> serde_json::Value {
 /// snapshotted, and inventing one now would fabricate data.
 fn migrate_v2_to_v3(mut value: serde_json::Value) -> serde_json::Value {
     value["version"] = serde_json::json!(FORMAT_VERSION);
-    if let Some(days) = value.get_mut("days").and_then(serde_json::Value::as_array_mut) {
+    if let Some(days) = value
+        .get_mut("days")
+        .and_then(serde_json::Value::as_array_mut)
+    {
         for day in days {
             if day.get("tasksTotal").is_none() {
                 day["tasksTotal"] = serde_json::Value::Null;
@@ -467,12 +476,7 @@ impl DaySheetRuntime {
     }
 
     /// Apply `change` for the sheet day containing `at_ms`, prune, save.
-    fn update(
-        &self,
-        app: &AppHandle,
-        at_ms: i64,
-        change: impl FnOnce(&mut DaySheetFile, &str),
-    ) {
+    fn update(&self, app: &AppHandle, at_ms: i64, change: impl FnOnce(&mut DaySheetFile, &str)) {
         let day = self.current_day_key(at_ms);
         let file = {
             let mut inner = self.inner.lock().expect("day sheet mutex");
@@ -512,12 +516,7 @@ impl DaySheetRuntime {
 
     /// One Claude poll: direct per-day sums over deduped transcript
     /// entries `(timestamp_ms, tokens)`, bucketed by the sheet cutoff.
-    pub fn ingest_claude(
-        &self,
-        app: &AppHandle,
-        entries: &[(i64, ClaudeTokens)],
-        now_ms: i64,
-    ) {
+    pub fn ingest_claude(&self, app: &AppHandle, entries: &[(i64, ClaudeTokens)], now_ms: i64) {
         let cutoff = self.cutoff_hour();
         let mut sums: BTreeMap<String, ClaudeTokens> = BTreeMap::new();
         for (at_ms, tokens) in entries {
@@ -610,7 +609,11 @@ fn parse_show_minutes(show_time: &str) -> Option<u32> {
 
 fn shift_day(date: &str, days: i64) -> Option<String> {
     let parsed = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
-    Some((parsed + chrono::Duration::days(days)).format("%Y-%m-%d").to_string())
+    Some(
+        (parsed + chrono::Duration::days(days))
+            .format("%Y-%m-%d")
+            .to_string(),
+    )
 }
 
 /// Minutes since local midnight at `at_ms`, for the show-time check.
@@ -631,9 +634,17 @@ fn average_prev(
     target: &str,
     pick: impl Fn(&DayRecord) -> Option<f64>,
 ) -> Option<f64> {
-    let mut days: Vec<&DayRecord> = file.days.iter().filter(|r| r.date.as_str() < target).collect();
+    let mut days: Vec<&DayRecord> = file
+        .days
+        .iter()
+        .filter(|r| r.date.as_str() < target)
+        .collect();
     days.sort_by(|a, b| b.date.cmp(&a.date));
-    let values: Vec<f64> = days.iter().filter_map(|record| pick(record)).take(7).collect();
+    let values: Vec<f64> = days
+        .iter()
+        .filter_map(|record| pick(record))
+        .take(7)
+        .collect();
     if values.len() < 3 {
         return None;
     }
@@ -658,10 +669,17 @@ fn consistency(file: &DaySheetFile, target: &str) -> (u32, u32, Vec<bool>) {
     let total = (end - start).num_days() + 1;
     let mut days = Vec::with_capacity(total as usize);
     for offset in 0..total {
-        let date = (start + chrono::Duration::days(offset)).format("%Y-%m-%d").to_string();
-        days.push(file.days.iter().find(|r| r.date == date).is_some_and(|record| {
-            record.focus_rounds.unwrap_or(0) > 0 || record.tasks_done.unwrap_or(0) > 0
-        }));
+        let date = (start + chrono::Duration::days(offset))
+            .format("%Y-%m-%d")
+            .to_string();
+        days.push(
+            file.days
+                .iter()
+                .find(|r| r.date == date)
+                .is_some_and(|record| {
+                    record.focus_rounds.unwrap_or(0) > 0 || record.tasks_done.unwrap_or(0) > 0
+                }),
+        );
     }
     let active = days.iter().filter(|day| **day).count();
     (active as u32, total as u32, days)
@@ -679,9 +697,8 @@ pub fn pending_target_day(
         return None;
     }
     let dismissed = file.dismissed_date.as_deref().unwrap_or("");
-    let eligible = |date: &str| {
-        date > dismissed && file.days.iter().any(|record| record.date == date)
-    };
+    let eligible =
+        |date: &str| date > dismissed && file.days.iter().any(|record| record.date == date);
     let show = parse_show_minutes(&file.settings.show_time).unwrap_or(22 * 60);
     if now_minutes >= show && eligible(current_day) {
         return Some(current_day.to_string());
@@ -698,8 +715,7 @@ pub fn build_card(
 ) -> DaySheetCard {
     let bare = DayRecord::bare(target);
     let record = file.days.iter().find(|r| r.date == target).unwrap_or(&bare);
-    let (consistency_active, consistency_total, consistency_days) =
-        consistency(file, target);
+    let (consistency_active, consistency_total, consistency_days) = consistency(file, target);
     DaySheetCard {
         date: target.to_string(),
         is_current_day: target == current_day,
@@ -739,8 +755,7 @@ impl DaySheetRuntime {
     ) -> DaySheetState {
         let (state, to_save) = {
             let mut inner = self.inner.lock().expect("day sheet mutex");
-            let current_day =
-                sheet_day_key_local(now_ms, inner.settings.cutoff_hour.min(23));
+            let current_day = sheet_day_key_local(now_ms, inner.settings.cutoff_hour.min(23));
             let existed = inner.days.iter().any(|r| r.date == current_day);
             let installed_before = inner.installed_on.is_some();
             ensure_current_day(&mut inner, &current_day);
@@ -780,12 +795,9 @@ impl DaySheetRuntime {
     ) -> DaySheetState {
         {
             let mut inner = self.inner.lock().expect("day sheet mutex");
-            let current_day =
-                sheet_day_key_local(now_ms, inner.settings.cutoff_hour.min(23));
+            let current_day = sheet_day_key_local(now_ms, inner.settings.cutoff_hour.min(23));
             ensure_current_day(&mut inner, &current_day);
-            if let Some(target) =
-                pending_target_day(&inner, &current_day, local_minutes(now_ms))
-            {
+            if let Some(target) = pending_target_day(&inner, &current_day, local_minutes(now_ms)) {
                 inner.dismissed_date = Some(target);
             }
             let file = inner.clone();
@@ -796,11 +808,7 @@ impl DaySheetRuntime {
     }
 
     /// Validate and persist settings; an invalid show time keeps the old one.
-    pub fn update_settings(
-        &self,
-        app: &AppHandle,
-        settings: DaySheetSettings,
-    ) -> DaySheetSettings {
+    pub fn update_settings(&self, app: &AppHandle, settings: DaySheetSettings) -> DaySheetSettings {
         let (saved, file) = {
             let mut inner = self.inner.lock().expect("day sheet mutex");
             let validated = DaySheetSettings {
@@ -925,21 +933,18 @@ impl TrackPlayTracker {
         // Natural end followed by a replay of the same track: new episode.
         let wrapped = self.key.as_deref() == Some(obs.key)
             && obs.duration_ms > 0
-            && self
-                .last_position_ms
-                .is_some_and(|last| {
-                    last >= obs.duration_ms.saturating_sub(2_000)
-                        && obs.position_ms <= 2_000
-                        && last > obs.position_ms
-                });
+            && self.last_position_ms.is_some_and(|last| {
+                last >= obs.duration_ms.saturating_sub(2_000)
+                    && obs.position_ms <= 2_000
+                    && last > obs.position_ms
+            });
 
         if self.key.as_deref() != Some(obs.key) || wrapped {
             return self.start_episode(obs.key, obs.position_ms, now_ms);
         }
 
         if obs.playing {
-            if let (Some(last_position), Some(last_now)) =
-                (self.last_position_ms, self.last_now_ms)
+            if let (Some(last_position), Some(last_now)) = (self.last_position_ms, self.last_now_ms)
             {
                 let wall_ms = (now_ms - last_now).max(0) as u64;
                 let advanced = obs.position_ms.saturating_sub(last_position);
@@ -981,7 +986,10 @@ mod tests {
     const MIDNIGHT_UTC: i64 = 1_768_435_200_000;
 
     fn day<'a>(file: &'a DaySheetFile, date: &str) -> &'a DayRecord {
-        file.days.iter().find(|record| record.date == date).expect("day")
+        file.days
+            .iter()
+            .find(|record| record.date == date)
+            .expect("day")
     }
 
     fn tokens(input: u64, output: u64, cache_creation: u64, cache_read: u64) -> ClaudeTokens {
@@ -1083,7 +1091,10 @@ mod tests {
     fn claude_totals_freeze_past_days_and_ignore_empty_polls() {
         let mut file = DaySheetFile::default();
         let sums = BTreeMap::from([
-            (String::from("2026-01-14"), tokens(4_000, 1_000, 2_000, 3_000)),
+            (
+                String::from("2026-01-14"),
+                tokens(4_000, 1_000, 2_000, 3_000),
+            ),
             (String::from("2026-01-15"), tokens(200, 100, 50, 150)),
         ]);
         apply_claude_totals(&mut file, "2026-01-15", &sums, true);
@@ -1126,10 +1137,7 @@ mod tests {
 
         // A poll whose entries all fall on past days: today is still
         // unknown, not a known zero.
-        let past_only = BTreeMap::from([(
-            String::from("2026-01-14"),
-            tokens(1_000, 500, 0, 0),
-        )]);
+        let past_only = BTreeMap::from([(String::from("2026-01-14"), tokens(1_000, 500, 0, 0))]);
         apply_claude_totals(&mut file, "2026-01-15", &past_only, true);
         assert_eq!(day(&file, "2026-01-15").claude_tokens, None);
 
@@ -1161,10 +1169,7 @@ mod tests {
 
     #[test]
     fn save_and_load_round_trip_a_versioned_file() {
-        let dir = std::env::temp_dir().join(format!(
-            "miro-day-sheet-test-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("miro-day-sheet-test-{}", std::process::id()));
         let path = dir.join("day-sheet.json");
         let mut file = DaySheetFile::default();
         ensure_current_day(&mut file, "2026-01-15");
@@ -1241,7 +1246,10 @@ mod tests {
         let second = day(&loaded, "2026-01-12");
         assert_eq!(second.claude_tokens, Some(tokens(500, 250, 0, 750)));
         assert!(!second.claude_frozen);
-        assert_eq!(loaded.last_track_key.as_deref(), Some("brave|Slow Arc|Hospitality"));
+        assert_eq!(
+            loaded.last_track_key.as_deref(),
+            Some("brave|Slow Arc|Hospitality")
+        );
         assert!(loaded.last_track_counted);
         assert_eq!(loaded.dismissed_date.as_deref(), Some("2026-01-11"));
 
@@ -1371,7 +1379,12 @@ mod tests {
         assert_eq!(pending_target_day(&sparse, "2026-01-12", 10 * 60), None);
     }
 
-    fn obs<'a>(key: &'a str, playing: bool, position_ms: u64, duration_ms: u64) -> TrackObservation<'a> {
+    fn obs<'a>(
+        key: &'a str,
+        playing: bool,
+        position_ms: u64,
+        duration_ms: u64,
+    ) -> TrackObservation<'a> {
         TrackObservation {
             key,
             playing,
@@ -1397,8 +1410,7 @@ mod tests {
         let mut counted_at = None;
         for second in 1..=35u64 {
             let now = second as i64 * 1_000;
-            let outcome =
-                tracker.observe(Some(obs("song", true, second * 1_000, 200_000)), now);
+            let outcome = tracker.observe(Some(obs("song", true, second * 1_000, 200_000)), now);
             if outcome.counted_now {
                 counted_at = Some(second);
             }

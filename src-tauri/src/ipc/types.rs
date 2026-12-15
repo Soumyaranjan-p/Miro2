@@ -187,14 +187,7 @@ pub struct AppSnapshot {
 }
 
 const PAGES: [&str; 8] = [
-    "music",
-    "widgets",
-    "usage",
-    "focus",
-    "water",
-    "shelf",
-    "todo",
-    "settings",
+    "music", "widgets", "usage", "focus", "water", "shelf", "todo", "settings",
 ];
 
 /// The first snapshot the frontend asks for. The persisted state fills the

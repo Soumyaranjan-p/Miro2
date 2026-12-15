@@ -4,33 +4,34 @@
 //! in z-order — the one in front first — so the app the user just used lands in
 //! the first pane.
 
-use windows::core::BOOL;
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Dwm::{
-    DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
-};
-use windows::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetMonitorInfoW,
-    GetPixel, MonitorFromPoint, MonitorFromWindow, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME,
-    RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow, ReleaseDC, SelectObject, MONITORINFO,
-    MONITOR_DEFAULTTOPRIMARY, SRCCOPY,
-};
-use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-};
 use std::sync::Mutex;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
-use windows::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP};
-use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongPtrW,
-    GetWindowTextLengthW, GetWindowTextW, GetWindowRect, GetWindowThreadProcessId, IsHungAppWindow,
-    IsIconic, IsWindowVisible, IsZoomed, SendMessageTimeoutW, SetForegroundWindow, SetWindowPos,
-    ShowWindow, GWL_EXSTYLE, GW_OWNER, HWND_TOP, MINMAXINFO, SMTO_ABORTIFHUNG,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOZORDER, SWP_NOMOVE, SWP_NOSIZE, SW_MAXIMIZE, SW_MINIMIZE,
-    SW_RESTORE,
-    WM_GETMINMAXINFO, WM_NULL, WS_EX_TOOLWINDOW,
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
 };
+use windows::Win32::Graphics::Gdi::{
+    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC,
+    GetMonitorInfoW, GetPixel, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+    MonitorFromWindow, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW,
+    RedrawWindow, ReleaseDC, SRCCOPY, SelectObject,
+};
+use windows::Win32::System::Threading::{
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, keybd_event,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindow,
+    GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+    GetWindowThreadProcessId, HWND_TOP, IsHungAppWindow, IsIconic, IsWindowVisible, IsZoomed,
+    MINMAXINFO, SMTO_ABORTIFHUNG, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageTimeoutW, SetForegroundWindow,
+    SetWindowPos, ShowWindow, WM_GETMINMAXINFO, WM_NULL, WS_EX_TOOLWINDOW,
+};
+use windows::core::BOOL;
 
 /// Space left between two windows, in pixels, so the edges read as separate.
 /// Default gap used when the caller does not pass one.
@@ -282,9 +283,7 @@ fn apply_impl(
         let pending: Vec<HWND> = windows
             .iter()
             .copied()
-            .filter(|hwnd| {
-                unsafe { IsIconic(*hwnd).as_bool() || IsZoomed(*hwnd).as_bool() }
-            })
+            .filter(|hwnd| unsafe { IsIconic(*hwnd).as_bool() || IsZoomed(*hwnd).as_bool() })
             .collect();
         if pending.is_empty() {
             break;
@@ -293,7 +292,10 @@ fn apply_impl(
             let _ = unsafe { ShowWindow(*hwnd, SW_RESTORE) };
         }
     }
-    eprintln!("[tiling] restored {} minimized/maximized window(s) before tiling", restored);
+    eprintln!(
+        "[tiling] restored {} minimized/maximized window(s) before tiling",
+        restored
+    );
 
     // Windows actually being tiled, strictly one-to-one by index.
     let assigned: Vec<HWND> = windows.iter().take(pane_count).copied().collect();
@@ -302,7 +304,10 @@ fn apply_impl(
     // anything moves. The grid lines bend around these (see
     // `adjust_layout_rects`) instead of letting an oversized window spill
     // over its neighbour.
-    let mut mins: Vec<(i32, i32)> = assigned.iter().map(|hwnd| window_min_visible_size(*hwnd)).collect();
+    let mut mins: Vec<(i32, i32)> = assigned
+        .iter()
+        .map(|hwnd| window_min_visible_size(*hwnd))
+        .collect();
     let (mut panes, mut unfit_idx) = adjust_layout_rects(layout, work, OUTER_MARGIN, gap, &mins);
     if panes.len() < assigned.len() {
         panes.resize(assigned.len(), base_panes.last().copied().unwrap_or(work));
@@ -361,7 +366,9 @@ fn apply_impl(
             if panes2.len() >= assigned.len() {
                 panes = panes2;
             }
-            eprintln!("[tiling] measured minimums exceeded the grid; adjusted grid lines and re-placed");
+            eprintln!(
+                "[tiling] measured minimums exceeded the grid; adjusted grid lines and re-placed"
+            );
         }
     }
 
@@ -437,7 +444,10 @@ fn apply_impl(
         };
         sleep(Duration::from_millis(120));
         let mut diag = diagnose_window(*hwnd, &own_rects);
-        if diag.black_start_pct.is_some_and(|pct| pct > BLACK_SUSPECT_PCT) {
+        if diag
+            .black_start_pct
+            .is_some_and(|pct| pct > BLACK_SUSPECT_PCT)
+        {
             let mut pid = 0u32;
             unsafe { GetWindowThreadProcessId(*hwnd, Some(&mut pid)) };
             eprintln!(
@@ -462,7 +472,10 @@ fn apply_impl(
                 // Windows Terminal) often present nothing after a
                 // programmatic resize until the window is activated.
                 // Flash it foreground briefly, then hand focus back.
-                eprintln!("[tiling] black window {} still black after redraw ({:?}%) | flash-activating", hwnd.0 as isize, diag.black_end_pct);
+                eprintln!(
+                    "[tiling] black window {} still black after redraw ({:?}%) | flash-activating",
+                    hwnd.0 as isize, diag.black_end_pct
+                );
                 flash_activate(*hwnd);
                 sleep(Duration::from_millis(300));
                 diag.black_end_pct = sample_black_fraction(visible_frame(*hwnd), &own_rects);
@@ -497,12 +510,22 @@ fn apply_impl(
             .or(diag.black_start_pct)
             .is_some_and(|pct| pct > BLACK_SUSPECT_PCT);
 
-        if actual.left != rect.left || actual.top != rect.top || actual.right != rect.right || actual.bottom != rect.bottom {
+        if actual.left != rect.left
+            || actual.top != rect.top
+            || actual.right != rect.right
+            || actual.bottom != rect.bottom
+        {
             eprintln!(
                 "[tiling] mismatch window {} | target ({},{})-({},{}) | actual ({},{})-({},{})",
                 hwnd.0 as isize,
-                rect.left, rect.top, rect.right, rect.bottom,
-                actual.left, actual.top, actual.right, actual.bottom
+                rect.left,
+                rect.top,
+                rect.right,
+                rect.bottom,
+                actual.left,
+                actual.top,
+                actual.right,
+                actual.bottom
             );
         }
 
@@ -540,7 +563,9 @@ fn apply_impl(
             diag.cloaked,
             diag.responded_ms,
             diag.black_start_pct,
-            diag.black_end_pct.map(|v| v.to_string()).unwrap_or_else(|| "?".to_string()),
+            diag.black_end_pct
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "?".to_string()),
             status
         );
 
@@ -742,13 +767,12 @@ fn diagnose_window(hwnd: HWND, own_rects: &[RECT]) -> WindowDiag {
         Some(elapsed)
     };
 
-    let black_start_pct = if unsafe { IsIconic(hwnd).as_bool() }
-        || !unsafe { IsWindowVisible(hwnd).as_bool() }
-    {
-        None
-    } else {
-        sample_black_fraction(visible_frame(hwnd), own_rects)
-    };
+    let black_start_pct =
+        if unsafe { IsIconic(hwnd).as_bool() } || !unsafe { IsWindowVisible(hwnd).as_bool() } {
+            None
+        } else {
+            sample_black_fraction(visible_frame(hwnd), own_rects)
+        };
 
     WindowDiag {
         hung,
@@ -863,7 +887,18 @@ fn sample_black_fraction(rect: RECT, exclusions: &[RECT]) -> Option<f64> {
             return None;
         }
         let old = SelectObject(mem_dc, bitmap.into());
-        let copied = BitBlt(mem_dc, 0, 0, w, h, Some(screen_dc), rect.left, rect.top, SRCCOPY).is_ok();
+        let copied = BitBlt(
+            mem_dc,
+            0,
+            0,
+            w,
+            h,
+            Some(screen_dc),
+            rect.left,
+            rect.top,
+            SRCCOPY,
+        )
+        .is_ok();
 
         let mut black = 0usize;
         let mut total = 0usize;
@@ -873,9 +908,9 @@ fn sample_black_fraction(rect: RECT, exclusions: &[RECT]) -> Option<f64> {
             while y < rect.bottom - 6 {
                 let mut x = rect.left + 6;
                 while x < rect.right - 6 {
-                    let covered = exclusions.iter().any(|r| {
-                        x >= r.left && x < r.right && y >= r.top && y < r.bottom
-                    });
+                    let covered = exclusions
+                        .iter()
+                        .any(|r| x >= r.left && x < r.right && y >= r.top && y < r.bottom);
                     if !covered {
                         let px = GetPixel(mem_dc, x - rect.left, y - rect.top);
                         total += 1;
@@ -1009,10 +1044,10 @@ pub fn adjust_layout_rects(
         let ye_i = find_edge(&ys, y + h);
         spans.push((xs_i, xe_i, ys_i, ye_i));
         let (min_w, min_h) = mins.get(i).copied().unwrap_or((1, 1));
-        let inset_w = (if xs_i > 0 { half_ceil } else { 0 })
-            + (if xe_i < n_xseg { half_floor } else { 0 });
-        let inset_h = (if ys_i > 0 { half_ceil } else { 0 })
-            + (if ye_i < n_yseg { half_floor } else { 0 });
+        let inset_w =
+            (if xs_i > 0 { half_ceil } else { 0 }) + (if xe_i < n_xseg { half_floor } else { 0 });
+        let inset_h =
+            (if ys_i > 0 { half_ceil } else { 0 }) + (if ye_i < n_yseg { half_floor } else { 0 });
         if min_w > 1 {
             x_cons.push((xs_i, xe_i, min_w + inset_w, i));
         }
@@ -1068,7 +1103,11 @@ pub fn adjust_layout_rects(
     let mut safe = rects.len() == base.len();
     if safe {
         for r in &rects {
-            if r.left < work.left + margin || r.top < work.top + margin || r.right > work.right - margin || r.bottom > work.bottom - margin {
+            if r.left < work.left + margin
+                || r.top < work.top + margin
+                || r.right > work.right - margin
+                || r.bottom > work.bottom - margin
+            {
                 safe = false;
                 break;
             }
@@ -1124,9 +1163,8 @@ fn adjust_axis(seg: &mut Vec<i32>, cons: &[(usize, usize, i32, usize)]) -> Vec<u
             }
             let mut deficit = required - sum;
             // Take pixels from segments outside the span, largest slack first.
-            let mut donors: Vec<usize> = (0..seg.len())
-                .filter(|i| *i < start || *i >= end)
-                .collect();
+            let mut donors: Vec<usize> =
+                (0..seg.len()).filter(|i| *i < start || *i >= end).collect();
             donors.sort_by_key(|&i| -(seg[i] - floors[i]));
             for d in donors {
                 if deficit <= 0 {
@@ -1224,7 +1262,8 @@ fn work_area() -> Result<RECT, String> {
             ..Default::default()
         };
         let found = GetMonitorInfoW(monitor, &mut info).as_bool();
-        if !found || info.rcWork.right <= info.rcWork.left || info.rcWork.bottom <= info.rcWork.top {
+        if !found || info.rcWork.right <= info.rcWork.left || info.rcWork.bottom <= info.rcWork.top
+        {
             return Err("the primary monitor has no usable work area".to_string());
         }
         Ok(info.rcWork)
@@ -1272,11 +1311,19 @@ pub fn layout_rects(layout: &[NormRect], work: RECT, margin: i32, gap: i32) -> V
             let bottom_edge = y + h;
 
             let left = snap_x(x) + if x > EDGE_EPS { half_ceil } else { 0 };
-            let right =
-                snap_x(right_edge) - if right_edge < 1.0 - EDGE_EPS { half_floor } else { 0 };
+            let right = snap_x(right_edge)
+                - if right_edge < 1.0 - EDGE_EPS {
+                    half_floor
+                } else {
+                    0
+                };
             let top = snap_y(y) + if y > EDGE_EPS { half_ceil } else { 0 };
-            let bottom =
-                snap_y(bottom_edge) - if bottom_edge < 1.0 - EDGE_EPS { half_floor } else { 0 };
+            let bottom = snap_y(bottom_edge)
+                - if bottom_edge < 1.0 - EDGE_EPS {
+                    half_floor
+                } else {
+                    0
+                };
 
             RECT {
                 left,
@@ -1338,7 +1385,11 @@ fn pane_rects(work: RECT, rows: &[i32], gap: i32) -> Vec<RECT> {
 
 /// Pair windows to panes strictly by index: window i -> rect i.
 pub fn pair_windows(windows: &[HWND], panes: &[RECT]) -> Vec<(HWND, RECT)> {
-    windows.iter().zip(panes.iter()).map(|(h, r)| (*h, *r)).collect()
+    windows
+        .iter()
+        .zip(panes.iter())
+        .map(|(h, r)| (*h, *r))
+        .collect()
 }
 
 struct Collector<'a> {
@@ -1388,7 +1439,11 @@ unsafe extern "system" fn collect_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
     let on_screen = visible && !cloaked;
     let mut rect = RECT::default();
     let _ = unsafe { GetWindowRect(hwnd, &mut rect) };
-    let size = format!("{}x{}", (rect.right - rect.left).max(0), (rect.bottom - rect.top).max(0));
+    let size = format!(
+        "{}x{}",
+        (rect.right - rect.left).max(0),
+        (rect.bottom - rect.top).max(0)
+    );
 
     let reason = is_tileable(hwnd, collector.self_pid);
     let included = reason.is_ok();
@@ -1443,8 +1498,16 @@ fn is_tileable(hwnd: HWND, self_pid: u32) -> Result<(), &'static str> {
     if !iconic {
         let mut rect = RECT::default();
         if unsafe { GetWindowRect(hwnd, &mut rect).is_ok() } {
-            let work = work_area().unwrap_or(RECT { left: 0, top: 0, right: 10000, bottom: 10000 });
-            let on_screen = !(rect.right <= work.left || rect.left >= work.right || rect.bottom <= work.top || rect.top >= work.bottom);
+            let work = work_area().unwrap_or(RECT {
+                left: 0,
+                top: 0,
+                right: 10000,
+                bottom: 10000,
+            });
+            let on_screen = !(rect.right <= work.left
+                || rect.left >= work.right
+                || rect.bottom <= work.top
+                || rect.top >= work.bottom);
             if !on_screen {
                 return Err("off-screen");
             }
@@ -1580,7 +1643,7 @@ fn window_title(hwnd: HWND) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{layout_rects, pane_rects, NormRect};
+    use super::{NormRect, layout_rects, pane_rects};
     use windows::Win32::Foundation::RECT;
 
     fn work() -> RECT {
@@ -1595,49 +1658,208 @@ mod tests {
     // The 8 layouts, mirrored from src/layout/layouts.ts.
     fn layouts() -> Vec<(&'static str, Vec<NormRect>)> {
         vec![
-            ("2cols", vec![
-                NormRect { x: 0.0, y: 0.0, w: 0.5, h: 1.0 },
-                NormRect { x: 0.5, y: 0.0, w: 0.5, h: 1.0 },
-            ]),
-            ("3cols", vec![
-                NormRect { x: 0.0, y: 0.0, w: 1.0 / 3.0, h: 1.0 },
-                NormRect { x: 1.0 / 3.0, y: 0.0, w: 1.0 / 3.0, h: 1.0 },
-                NormRect { x: 2.0 / 3.0, y: 0.0, w: 1.0 / 3.0, h: 1.0 },
-            ]),
-            ("left-stack-right-large", vec![
-                NormRect { x: 0.0, y: 0.0, w: 0.4, h: 0.5 },
-                NormRect { x: 0.0, y: 0.5, w: 0.4, h: 0.5 },
-                NormRect { x: 0.4, y: 0.0, w: 0.6, h: 1.0 },
-            ]),
-            ("left-large-right-stack", vec![
-                NormRect { x: 0.0, y: 0.0, w: 0.6, h: 1.0 },
-                NormRect { x: 0.6, y: 0.0, w: 0.4, h: 0.5 },
-                NormRect { x: 0.6, y: 0.5, w: 0.4, h: 0.5 },
-            ]),
-            ("grid-2x2", vec![
-                NormRect { x: 0.0, y: 0.0, w: 0.5, h: 0.5 },
-                NormRect { x: 0.5, y: 0.0, w: 0.5, h: 0.5 },
-                NormRect { x: 0.0, y: 0.5, w: 0.5, h: 0.5 },
-                NormRect { x: 0.5, y: 0.5, w: 0.5, h: 0.5 },
-            ]),
-            ("top3-bottom1-left", vec![
-                NormRect { x: 0.0, y: 0.0, w: 1.0 / 3.0, h: 0.5 },
-                NormRect { x: 1.0 / 3.0, y: 0.0, w: 1.0 / 3.0, h: 0.5 },
-                NormRect { x: 2.0 / 3.0, y: 0.0, w: 1.0 / 3.0, h: 0.5 },
-                NormRect { x: 0.0, y: 0.5, w: 1.0 / 3.0, h: 0.5 },
-            ]),
-            ("top3-bottom1-right", vec![
-                NormRect { x: 0.0, y: 0.0, w: 1.0 / 3.0, h: 0.5 },
-                NormRect { x: 1.0 / 3.0, y: 0.0, w: 1.0 / 3.0, h: 0.5 },
-                NormRect { x: 2.0 / 3.0, y: 0.0, w: 1.0 / 3.0, h: 0.5 },
-                NormRect { x: 2.0 / 3.0, y: 0.5, w: 1.0 / 3.0, h: 0.5 },
-            ]),
-            ("4cols", vec![
-                NormRect { x: 0.0, y: 0.0, w: 0.25, h: 1.0 },
-                NormRect { x: 0.25, y: 0.0, w: 0.25, h: 1.0 },
-                NormRect { x: 0.5, y: 0.0, w: 0.25, h: 1.0 },
-                NormRect { x: 0.75, y: 0.0, w: 0.25, h: 1.0 },
-            ]),
+            (
+                "2cols",
+                vec![
+                    NormRect {
+                        x: 0.0,
+                        y: 0.0,
+                        w: 0.5,
+                        h: 1.0,
+                    },
+                    NormRect {
+                        x: 0.5,
+                        y: 0.0,
+                        w: 0.5,
+                        h: 1.0,
+                    },
+                ],
+            ),
+            (
+                "3cols",
+                vec![
+                    NormRect {
+                        x: 0.0,
+                        y: 0.0,
+                        w: 1.0 / 3.0,
+                        h: 1.0,
+                    },
+                    NormRect {
+                        x: 1.0 / 3.0,
+                        y: 0.0,
+                        w: 1.0 / 3.0,
+                        h: 1.0,
+                    },
+                    NormRect {
+                        x: 2.0 / 3.0,
+                        y: 0.0,
+                        w: 1.0 / 3.0,
+                        h: 1.0,
+                    },
+                ],
+            ),
+            (
+                "left-stack-right-large",
+                vec![
+                    NormRect {
+                        x: 0.0,
+                        y: 0.0,
+                        w: 0.4,
+                        h: 0.5,
+                    },
+                    NormRect {
+                        x: 0.0,
+                        y: 0.5,
+                        w: 0.4,
+                        h: 0.5,
+                    },
+                    NormRect {
+                        x: 0.4,
+                        y: 0.0,
+                        w: 0.6,
+                        h: 1.0,
+                    },
+                ],
+            ),
+            (
+                "left-large-right-stack",
+                vec![
+                    NormRect {
+                        x: 0.0,
+                        y: 0.0,
+                        w: 0.6,
+                        h: 1.0,
+                    },
+                    NormRect {
+                        x: 0.6,
+                        y: 0.0,
+                        w: 0.4,
+                        h: 0.5,
+                    },
+                    NormRect {
+                        x: 0.6,
+                        y: 0.5,
+                        w: 0.4,
+                        h: 0.5,
+                    },
+                ],
+            ),
+            (
+                "grid-2x2",
+                vec![
+                    NormRect {
+                        x: 0.0,
+                        y: 0.0,
+                        w: 0.5,
+                        h: 0.5,
+                    },
+                    NormRect {
+                        x: 0.5,
+                        y: 0.0,
+                        w: 0.5,
+                        h: 0.5,
+                    },
+                    NormRect {
+                        x: 0.0,
+                        y: 0.5,
+                        w: 0.5,
+                        h: 0.5,
+                    },
+                    NormRect {
+                        x: 0.5,
+                        y: 0.5,
+                        w: 0.5,
+                        h: 0.5,
+                    },
+                ],
+            ),
+            (
+                "top3-bottom1-left",
+                vec![
+                    NormRect {
+                        x: 0.0,
+                        y: 0.0,
+                        w: 1.0 / 3.0,
+                        h: 0.5,
+                    },
+                    NormRect {
+                        x: 1.0 / 3.0,
+                        y: 0.0,
+                        w: 1.0 / 3.0,
+                        h: 0.5,
+                    },
+                    NormRect {
+                        x: 2.0 / 3.0,
+                        y: 0.0,
+                        w: 1.0 / 3.0,
+                        h: 0.5,
+                    },
+                    NormRect {
+                        x: 0.0,
+                        y: 0.5,
+                        w: 1.0 / 3.0,
+                        h: 0.5,
+                    },
+                ],
+            ),
+            (
+                "top3-bottom1-right",
+                vec![
+                    NormRect {
+                        x: 0.0,
+                        y: 0.0,
+                        w: 1.0 / 3.0,
+                        h: 0.5,
+                    },
+                    NormRect {
+                        x: 1.0 / 3.0,
+                        y: 0.0,
+                        w: 1.0 / 3.0,
+                        h: 0.5,
+                    },
+                    NormRect {
+                        x: 2.0 / 3.0,
+                        y: 0.0,
+                        w: 1.0 / 3.0,
+                        h: 0.5,
+                    },
+                    NormRect {
+                        x: 2.0 / 3.0,
+                        y: 0.5,
+                        w: 1.0 / 3.0,
+                        h: 0.5,
+                    },
+                ],
+            ),
+            (
+                "4cols",
+                vec![
+                    NormRect {
+                        x: 0.0,
+                        y: 0.0,
+                        w: 0.25,
+                        h: 1.0,
+                    },
+                    NormRect {
+                        x: 0.25,
+                        y: 0.0,
+                        w: 0.25,
+                        h: 1.0,
+                    },
+                    NormRect {
+                        x: 0.5,
+                        y: 0.0,
+                        w: 0.25,
+                        h: 1.0,
+                    },
+                    NormRect {
+                        x: 0.75,
+                        y: 0.0,
+                        w: 0.25,
+                        h: 1.0,
+                    },
+                ],
+            ),
         ]
     }
 
@@ -1677,7 +1899,20 @@ mod tests {
 
     #[test]
     fn two_cols_layout_rects_fill_with_gap() {
-        let layout = [NormRect { x: 0.0, y: 0.0, w: 0.5, h: 1.0 }, NormRect { x: 0.5, y: 0.0, w: 0.5, h: 1.0 }];
+        let layout = [
+            NormRect {
+                x: 0.0,
+                y: 0.0,
+                w: 0.5,
+                h: 1.0,
+            },
+            NormRect {
+                x: 0.5,
+                y: 0.0,
+                w: 0.5,
+                h: 1.0,
+            },
+        ];
         let rects = layout_rects(&layout, work(), 8, 8);
         assert_eq!(rects.len(), 2);
         assert_eq!(rects[0].left, 8);
@@ -1688,10 +1923,30 @@ mod tests {
     #[test]
     fn empty_cell_in_layout_six_leaves_space() {
         let layout = [
-            NormRect { x: 0.0, y: 0.0, w: 1.0 / 3.0, h: 0.5 },
-            NormRect { x: 1.0 / 3.0, y: 0.0, w: 1.0 / 3.0, h: 0.5 },
-            NormRect { x: 2.0 / 3.0, y: 0.0, w: 1.0 / 3.0, h: 0.5 },
-            NormRect { x: 0.0, y: 0.5, w: 1.0 / 3.0, h: 0.5 },
+            NormRect {
+                x: 0.0,
+                y: 0.0,
+                w: 1.0 / 3.0,
+                h: 0.5,
+            },
+            NormRect {
+                x: 1.0 / 3.0,
+                y: 0.0,
+                w: 1.0 / 3.0,
+                h: 0.5,
+            },
+            NormRect {
+                x: 2.0 / 3.0,
+                y: 0.0,
+                w: 1.0 / 3.0,
+                h: 0.5,
+            },
+            NormRect {
+                x: 0.0,
+                y: 0.5,
+                w: 1.0 / 3.0,
+                h: 0.5,
+            },
         ];
         let rects = layout_rects(&layout, work(), 8, 8);
         assert_eq!(rects.len(), 4);
@@ -1717,17 +1972,27 @@ mod tests {
                 let left = margin
                     + (cell.x * inner_w as f64).round() as i32
                     + if cell.x > 0.0 { half_ceil } else { 0 };
-                let right = margin
-                    + (right_edge * inner_w as f64).round() as i32
+                let right = margin + (right_edge * inner_w as f64).round() as i32
                     - if right_edge < 1.0 { half_floor } else { 0 };
                 let top = margin
                     + (cell.y * inner_h as f64).round() as i32
                     + if cell.y > 0.0 { half_ceil } else { 0 };
-                let bottom = margin
-                    + (bottom_edge * inner_h as f64).round() as i32
+                let bottom = margin + (bottom_edge * inner_h as f64).round() as i32
                     - if bottom_edge < 1.0 { half_floor } else { 0 };
-                assert_eq!((rects[i].left, rects[i].top), (left, top), "layout {} cell {} origin", name, i);
-                assert_eq!((rects[i].right, rects[i].bottom), (right, bottom), "layout {} cell {} far edge", name, i);
+                assert_eq!(
+                    (rects[i].left, rects[i].top),
+                    (left, top),
+                    "layout {} cell {} origin",
+                    name,
+                    i
+                );
+                assert_eq!(
+                    (rects[i].right, rects[i].bottom),
+                    (right, bottom),
+                    "layout {} cell {} far edge",
+                    name,
+                    i
+                );
             }
         }
     }
@@ -1739,24 +2004,48 @@ mod tests {
         // makes the tiled windows line up.
         for (name, layout) in layouts() {
             let rects = layout_rects(&layout, work(), 8, 8);
-            let mut rows: std::collections::BTreeMap<String, Vec<usize>> = std::collections::BTreeMap::new();
-            let mut cols: std::collections::BTreeMap<String, Vec<usize>> = std::collections::BTreeMap::new();
+            let mut rows: std::collections::BTreeMap<String, Vec<usize>> =
+                std::collections::BTreeMap::new();
+            let mut cols: std::collections::BTreeMap<String, Vec<usize>> =
+                std::collections::BTreeMap::new();
             for (i, r) in layout.iter().enumerate() {
-                rows.entry(format!("{:.6},{:.6}", r.y, r.h)).or_default().push(i);
-                cols.entry(format!("{:.6},{:.6}", r.x, r.w)).or_default().push(i);
+                rows.entry(format!("{:.6},{:.6}", r.y, r.h))
+                    .or_default()
+                    .push(i);
+                cols.entry(format!("{:.6},{:.6}", r.x, r.w))
+                    .or_default()
+                    .push(i);
             }
             for (key, idxs) in &rows {
-                if idxs.len() < 2 { continue; }
+                if idxs.len() < 2 {
+                    continue;
+                }
                 let (top, bottom) = (rects[idxs[0]].top, rects[idxs[0]].bottom);
                 for &i in idxs {
-                    assert_eq!((rects[i].top, rects[i].bottom), (top, bottom), "layout {} row {} cell {}", name, key, i);
+                    assert_eq!(
+                        (rects[i].top, rects[i].bottom),
+                        (top, bottom),
+                        "layout {} row {} cell {}",
+                        name,
+                        key,
+                        i
+                    );
                 }
             }
             for (key, idxs) in &cols {
-                if idxs.len() < 2 { continue; }
+                if idxs.len() < 2 {
+                    continue;
+                }
                 let (left, right) = (rects[idxs[0]].left, rects[idxs[0]].right);
                 for &i in idxs {
-                    assert_eq!((rects[i].left, rects[i].right), (left, right), "layout {} col {} cell {}", name, key, i);
+                    assert_eq!(
+                        (rects[i].left, rects[i].right),
+                        (left, right),
+                        "layout {} col {} cell {}",
+                        name,
+                        key,
+                        i
+                    );
                 }
             }
         }
@@ -1764,17 +2053,28 @@ mod tests {
 
     #[test]
     fn every_layout_same_column_equal_heights() {
-        let work = RECT { left: 0, top: 0, right: 1004, bottom: 500 };
+        let work = RECT {
+            left: 0,
+            top: 0,
+            right: 1004,
+            bottom: 500,
+        };
         for (name, layout) in layouts() {
             let rects = layout_rects(&layout, work, 8, 8);
-            let mut groups: std::collections::BTreeMap<String, Vec<usize>> = std::collections::BTreeMap::new();
+            let mut groups: std::collections::BTreeMap<String, Vec<usize>> =
+                std::collections::BTreeMap::new();
             for (i, r) in layout.iter().enumerate() {
                 let key = format!("{:.6},{:.6}", r.x, r.w);
                 groups.entry(key).or_default().push(i);
             }
             for (key, idxs) in &groups {
-                if idxs.len() < 2 { continue; }
-                let heights: Vec<i32> = idxs.iter().map(|&i| rects[i].bottom - rects[i].top).collect();
+                if idxs.len() < 2 {
+                    continue;
+                }
+                let heights: Vec<i32> = idxs
+                    .iter()
+                    .map(|&i| rects[i].bottom - rects[i].top)
+                    .collect();
                 let minh = *heights.iter().min().unwrap();
                 let maxh = *heights.iter().max().unwrap();
                 assert_eq!(
@@ -1794,20 +2094,29 @@ mod tests {
             // horizontal gaps: adjacent pairs sharing vertical span
             for i in 0..rects.len() {
                 for j in 0..rects.len() {
-                    if i == j { continue; }
+                    if i == j {
+                        continue;
+                    }
                     if rects[i].top == rects[j].top && rects[i].bottom == rects[j].bottom {
                         if rects[j].left >= rects[i].right {
                             // adjacent iff no other cell lies between them
                             let mut adjacent = true;
                             for k in 0..rects.len() {
-                                if k == i || k == j { continue; }
-                                if rects[k].top == rects[i].top && rects[k].bottom == rects[i].bottom
-                                    && rects[k].left > rects[i].right && rects[k].left < rects[j].left {
+                                if k == i || k == j {
+                                    continue;
+                                }
+                                if rects[k].top == rects[i].top
+                                    && rects[k].bottom == rects[i].bottom
+                                    && rects[k].left > rects[i].right
+                                    && rects[k].left < rects[j].left
+                                {
                                     adjacent = false;
                                     break;
                                 }
                             }
-                            if !adjacent { continue; }
+                            if !adjacent {
+                                continue;
+                            }
                             let g = rects[j].left - rects[i].right;
                             if g > 0 {
                                 assert_eq!(
@@ -1822,14 +2131,21 @@ mod tests {
                         if rects[j].top >= rects[i].bottom {
                             let mut adjacent = true;
                             for k in 0..rects.len() {
-                                if k == i || k == j { continue; }
-                                if rects[k].left == rects[i].left && rects[k].right == rects[i].right
-                                    && rects[k].top > rects[i].bottom && rects[k].top < rects[j].top {
+                                if k == i || k == j {
+                                    continue;
+                                }
+                                if rects[k].left == rects[i].left
+                                    && rects[k].right == rects[i].right
+                                    && rects[k].top > rects[i].bottom
+                                    && rects[k].top < rects[j].top
+                                {
                                     adjacent = false;
                                     break;
                                 }
                             }
-                            if !adjacent { continue; }
+                            if !adjacent {
+                                continue;
+                            }
                             let g = rects[j].top - rects[i].bottom;
                             if g > 0 {
                                 assert_eq!(
@@ -1868,10 +2184,30 @@ mod tests {
     fn four_mock_windows_get_distinct_rects() {
         use windows::Win32::Foundation::HWND;
         let layout = vec![
-            NormRect { x: 0.0, y: 0.0, w: 0.5, h: 0.5 },
-            NormRect { x: 0.5, y: 0.0, w: 0.5, h: 0.5 },
-            NormRect { x: 0.0, y: 0.5, w: 0.5, h: 0.5 },
-            NormRect { x: 0.5, y: 0.5, w: 0.5, h: 0.5 },
+            NormRect {
+                x: 0.0,
+                y: 0.0,
+                w: 0.5,
+                h: 0.5,
+            },
+            NormRect {
+                x: 0.5,
+                y: 0.0,
+                w: 0.5,
+                h: 0.5,
+            },
+            NormRect {
+                x: 0.0,
+                y: 0.5,
+                w: 0.5,
+                h: 0.5,
+            },
+            NormRect {
+                x: 0.5,
+                y: 0.5,
+                w: 0.5,
+                h: 0.5,
+            },
         ];
         let rects = layout_rects(&layout, work(), 8, 8);
         let windows: Vec<HWND> = (1..=4).map(|n| HWND(n as *mut _)).collect();
@@ -1898,17 +2234,50 @@ mod tests {
     #[test]
     fn odd_gap_stays_exact() {
         let gap: i32 = 7;
-        let layout = [NormRect { x: 0.0, y: 0.0, w: 0.5, h: 1.0 }, NormRect { x: 0.5, y: 0.0, w: 0.5, h: 1.0 }];
+        let layout = [
+            NormRect {
+                x: 0.0,
+                y: 0.0,
+                w: 0.5,
+                h: 1.0,
+            },
+            NormRect {
+                x: 0.5,
+                y: 0.0,
+                w: 0.5,
+                h: 1.0,
+            },
+        ];
         let rects = layout_rects(&layout, work(), 8, gap);
         assert_eq!(rects[1].left - rects[0].right, gap);
     }
 
     fn grid_2x2() -> Vec<NormRect> {
         vec![
-            NormRect { x: 0.0, y: 0.0, w: 0.5, h: 0.5 },
-            NormRect { x: 0.5, y: 0.0, w: 0.5, h: 0.5 },
-            NormRect { x: 0.0, y: 0.5, w: 0.5, h: 0.5 },
-            NormRect { x: 0.5, y: 0.5, w: 0.5, h: 0.5 },
+            NormRect {
+                x: 0.0,
+                y: 0.0,
+                w: 0.5,
+                h: 0.5,
+            },
+            NormRect {
+                x: 0.5,
+                y: 0.0,
+                w: 0.5,
+                h: 0.5,
+            },
+            NormRect {
+                x: 0.0,
+                y: 0.5,
+                w: 0.5,
+                h: 0.5,
+            },
+            NormRect {
+                x: 0.5,
+                y: 0.5,
+                w: 0.5,
+                h: 0.5,
+            },
         ]
     }
 
@@ -1930,8 +2299,15 @@ mod tests {
         let mins = vec![(600, 100), (100, 100), (100, 100), (100, 100)];
         let (rects, unfit) = super::adjust_layout_rects(&layout, work(), 8, 8, &mins);
         assert!(unfit.is_empty(), "unfit: {unfit:?}");
-        assert!(rects[0].right - rects[0].left >= 600, "left cell too small: {:?}", rects[0]);
-        assert!(rects[2].right - rects[2].left >= 600, "left column must share the widened edge");
+        assert!(
+            rects[0].right - rects[0].left >= 600,
+            "left cell too small: {:?}",
+            rects[0]
+        );
+        assert!(
+            rects[2].right - rects[2].left >= 600,
+            "left column must share the widened edge"
+        );
         assert_eq!(rects[1].left - rects[0].right, 8, "gap must stay exact");
         assert_eq!(rects[0].left, 8);
         assert_eq!(rects[1].right, 992);
@@ -1950,10 +2326,30 @@ mod tests {
         // Two 900px minimums cannot both fit in 984px: both panes are
         // reported unfit and the rects stay inside the work area.
         let layout = vec![
-            NormRect { x: 0.0, y: 0.0, w: 0.5, h: 0.5 },
-            NormRect { x: 0.5, y: 0.0, w: 0.5, h: 0.5 },
-            NormRect { x: 0.0, y: 0.5, w: 0.5, h: 0.5 },
-            NormRect { x: 0.5, y: 0.5, w: 0.5, h: 0.5 },
+            NormRect {
+                x: 0.0,
+                y: 0.0,
+                w: 0.5,
+                h: 0.5,
+            },
+            NormRect {
+                x: 0.5,
+                y: 0.0,
+                w: 0.5,
+                h: 0.5,
+            },
+            NormRect {
+                x: 0.0,
+                y: 0.5,
+                w: 0.5,
+                h: 0.5,
+            },
+            NormRect {
+                x: 0.5,
+                y: 0.5,
+                w: 0.5,
+                h: 0.5,
+            },
         ];
         let mins = vec![(900, 100), (900, 100), (100, 100), (100, 100)];
         let (rects, unfit) = super::adjust_layout_rects(&layout, work(), 8, 8, &mins);

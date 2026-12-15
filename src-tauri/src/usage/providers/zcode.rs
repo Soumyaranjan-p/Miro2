@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags};
 
-use super::{calendar_windows, home_dir, AdapterOutput, Provider};
+use super::{AdapterOutput, Provider, calendar_windows, home_dir};
 
 const ROW_LIMIT: i64 = 20_000;
 const LOOKBACK_DAYS: i64 = 60;
@@ -52,8 +52,7 @@ fn db_path() -> Option<PathBuf> {
 }
 
 fn read_entries(path: &PathBuf) -> Option<Vec<(i64, u64)>> {
-    let connection =
-        Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
     connection.busy_timeout(Duration::from_secs(2)).ok()?;
 
     let mut statement = connection

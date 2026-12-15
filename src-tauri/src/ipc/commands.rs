@@ -11,11 +11,11 @@ use crate::focus::{FocusCommand, FocusRuntime, MAX_MINUTES, MIN_MINUTES};
 use crate::media::{MediaCommand, MediaRuntime};
 use crate::state::daysheet::{DaySheetRuntime, DaySheetSettings, DaySheetState};
 use crate::state::{PersistedState, StateRuntime};
-use crate::usage::{store, UsageRuntime};
+use crate::usage::{UsageRuntime, store};
 
 use super::types::{
-    build_snapshot, AppSnapshot, NotchPrefsState, NotchState, ShelfItem, ShelfKind, TodoItem,
-    UsageSettings, VolumeState,
+    AppSnapshot, NotchPrefsState, NotchState, ShelfItem, ShelfKind, TodoItem, UsageSettings,
+    VolumeState, build_snapshot,
 };
 
 #[tauri::command]
@@ -88,11 +88,7 @@ pub fn notch_prefs_get(runtime: State<'_, NotchRuntime>) -> NotchPrefsState {
 /// leaving, and give the window keyboard focus so the input can be typed in.
 /// `false` on blur releases both.
 #[tauri::command]
-pub fn notch_typing(
-    runtime: State<'_, NotchRuntime>,
-    window: tauri::WebviewWindow,
-    active: bool,
-) {
+pub fn notch_typing(runtime: State<'_, NotchRuntime>, window: tauri::WebviewWindow, active: bool) {
     runtime.set_typing(&window, active);
 }
 
@@ -197,10 +193,7 @@ pub fn focus_stop(runtime: State<'_, FocusRuntime>) -> Result<(), String> {
 
 /// Remember the chosen session length; presets the input next time.
 #[tauri::command]
-pub fn focus_set_minutes(
-    runtime: State<'_, FocusRuntime>,
-    minutes: u32,
-) -> Result<(), String> {
+pub fn focus_set_minutes(runtime: State<'_, FocusRuntime>, minutes: u32) -> Result<(), String> {
     let minutes = minutes.clamp(MIN_MINUTES, MAX_MINUTES);
     runtime.send(FocusCommand::SetMinutes(minutes))?;
     Ok(())
@@ -250,8 +243,7 @@ pub fn todo_toggle(app: AppHandle, state: State<'_, StateRuntime>, id: String) {
                     // Day Sheet: stamp the completion day so a later
                     // reopen subtracts from the day that was credited.
                     let day_sheet = app.state::<DaySheetRuntime>();
-                    item.completed_sheet_day =
-                        Some(day_sheet.current_day_key(now_ms));
+                    item.completed_sheet_day = Some(day_sheet.current_day_key(now_ms));
                     day_sheet.record_task_completed(&app, now_ms);
                 } else if let Some(day) = item.completed_sheet_day.take() {
                     app.state::<DaySheetRuntime>()
@@ -273,12 +265,7 @@ pub fn todo_delete(app: AppHandle, state: State<'_, StateRuntime>, id: String) {
 }
 
 #[tauri::command]
-pub fn todo_rename(
-    app: AppHandle,
-    state: State<'_, StateRuntime>,
-    id: String,
-    title: String,
-) {
+pub fn todo_rename(app: AppHandle, state: State<'_, StateRuntime>, id: String, title: String) {
     let title = title.trim().to_string();
     if title.is_empty() {
         return;
@@ -306,11 +293,7 @@ fn emit_water(app: &AppHandle, state: &PersistedState) {
 /// The user's own daily goal, in millilitres. 500–10 000 keeps decimals like
 /// 2.5 L honest without letting a typo through.
 #[tauri::command]
-pub fn water_set_goal(
-    app: AppHandle,
-    state: State<'_, StateRuntime>,
-    goal_ml: u32,
-) {
+pub fn water_set_goal(app: AppHandle, state: State<'_, StateRuntime>, goal_ml: u32) {
     let goal_ml = goal_ml.clamp(500, 10_000);
     state.mutate(&app, |persisted| {
         persisted.water.goal_ml = Some(goal_ml);
@@ -361,8 +344,11 @@ pub fn water_undo(app: AppHandle, state: State<'_, StateRuntime>) {
         if let Some(last) = persisted.water.entries.pop() {
             persisted.water.today_ml = persisted.water.today_ml.saturating_sub(last.ml);
             // Undo comes off the sheet day the pour was logged to.
-            app.state::<DaySheetRuntime>()
-                .record_water(&app, last.at_ms as i64, -i64::from(last.ml));
+            app.state::<DaySheetRuntime>().record_water(
+                &app,
+                last.at_ms as i64,
+                -i64::from(last.ml),
+            );
         }
         emit_water(&app, persisted);
     });
@@ -506,7 +492,10 @@ pub fn shelf_open(path: String, reveal: bool) -> Result<(), String> {
 /// Returns what happened — panes asked for, windows found, windows moved — so
 /// the picker can show a count or a reason instead of failing silently.
 #[tauri::command]
-pub fn layout_apply(layout: Vec<crate::tiling::NormRect>, gap: Option<i32>) -> Result<crate::tiling::Applied, String> {
+pub fn layout_apply(
+    layout: Vec<crate::tiling::NormRect>,
+    gap: Option<i32>,
+) -> Result<crate::tiling::Applied, String> {
     crate::tiling::apply(&layout, gap)
 }
 
@@ -577,16 +566,17 @@ fn emit_day_sheet(app: &AppHandle, state: &DaySheetState) {
 #[tauri::command]
 pub fn day_sheet_get(app: AppHandle, state: State<'_, StateRuntime>) -> DaySheetState {
     let (now_ms, tasks_total) = day_sheet_now(&app, &state);
-    app.state::<DaySheetRuntime>().pending_state(&app, now_ms, tasks_total)
+    app.state::<DaySheetRuntime>()
+        .pending_state(&app, now_ms, tasks_total)
 }
 
 /// "Not today": the due card's day is marked dismissed in the log.
 #[tauri::command]
 pub fn day_sheet_dismiss(app: AppHandle, state: State<'_, StateRuntime>) -> DaySheetState {
     let (now_ms, tasks_total) = day_sheet_now(&app, &state);
-    let next =
-        app.state::<DaySheetRuntime>()
-            .dismiss_pending(&app, now_ms, tasks_total);
+    let next = app
+        .state::<DaySheetRuntime>()
+        .dismiss_pending(&app, now_ms, tasks_total);
     emit_day_sheet(&app, &next);
     next
 }
@@ -597,11 +587,12 @@ pub fn day_sheet_settings_set(
     state: State<'_, StateRuntime>,
     settings: DaySheetSettings,
 ) -> DaySheetState {
-    app.state::<DaySheetRuntime>().update_settings(&app, settings);
+    app.state::<DaySheetRuntime>()
+        .update_settings(&app, settings);
     let (now_ms, tasks_total) = day_sheet_now(&app, &state);
-    let next =
-        app.state::<DaySheetRuntime>()
-            .pending_state(&app, now_ms, tasks_total);
+    let next = app
+        .state::<DaySheetRuntime>()
+        .pending_state(&app, now_ms, tasks_total);
     emit_day_sheet(&app, &next);
     next
 }

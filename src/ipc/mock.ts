@@ -148,8 +148,18 @@ const goalFromQuery = () => {
  *  blocks carry realistic content so every page can be designed live. */
 export function createMockSnapshot(): AppSnapshot {
   // The timer counts from timestamps, exactly like the Rust thread: a running
-  // session names the wall-clock moment it ends.
-  const running = true;
+  // session names the wall-clock moment it ends. ?update=… preview links
+  // rest the session, so the update prompt can be reviewed without focus
+  // blocking it. The service itself is a no-op outside Tauri, so the prompt
+  // reads its preview state from the same query key.
+  const previewUpdate = (() => {
+    try {
+      return new URLSearchParams(window.location.search).get("update");
+    } catch {
+      return null;
+    }
+  })();
+  const running = previewUpdate ? false : true;
   const endAtMs = BASE + 18 * 60_000 + 42_000;
 
   return {
@@ -212,7 +222,7 @@ export function createMockSnapshot(): AppSnapshot {
       round: 2,
       roundsTotal: 4,
       endAtMs: running ? endAtMs : 0,
-      pausedMs: running ? 0 : 6 * 60_000,
+      pausedMs: running ? 0 : previewUpdate ? 0 : 6 * 60_000,
       totalMs: 25 * 60_000,
       minutes: 25,
       completedToday: 1,

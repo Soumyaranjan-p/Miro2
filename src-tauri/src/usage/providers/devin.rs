@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 
-use super::{home_dir, AdapterOutput, Provider, WindowSample};
+use super::{AdapterOutput, Provider, WindowSample, home_dir};
 
 pub struct Devin;
 

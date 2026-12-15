@@ -12,18 +12,16 @@
 //! startup, before the window loads, so the first snapshot already carries the
 //! launch level and the first poll has nothing to publish.
 
-use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Mutex;
+use std::sync::mpsc::{Receiver, Sender};
 use std::thread;
 use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
-use windows::Win32::Media::Audio::{
-    eMultimedia, eRender, IMMDeviceEnumerator, MMDeviceEnumerator,
-};
+use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eMultimedia, eRender};
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED,
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
 };
 
 use crate::app::notch::NotchRuntime;
@@ -73,7 +71,10 @@ impl VolumeRuntime {
 }
 
 fn quiet() -> VolumeState {
-    VolumeState { volume: 0, muted: false }
+    VolumeState {
+        volume: 0,
+        muted: false,
+    }
 }
 
 /// The level the machine was already at when Miro started.
@@ -108,7 +109,9 @@ fn open_endpoint() -> Option<IAudioEndpointVolume> {
         let device = enumerator
             .GetDefaultAudioEndpoint(eRender, eMultimedia)
             .ok()?;
-        device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok()
+        device
+            .Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)
+            .ok()
     }
 }
 

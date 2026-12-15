@@ -11,8 +11,8 @@
 //! chime. Focus rounds hand over to a short break (a long one after every
 //! fourth round) the way the pomodoro flow expects.
 
-use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Mutex;
+use std::sync::mpsc::{Receiver, Sender};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -264,7 +264,11 @@ fn complete(app: &AppHandle, inner: &mut FocusInner) {
 
         // Hand over to the break the round just earned.
         let long = inner.round % ROUNDS_TOTAL == 0;
-        let minutes = if long { LONG_BREAK_MIN } else { SHORT_BREAK_MIN };
+        let minutes = if long {
+            LONG_BREAK_MIN
+        } else {
+            SHORT_BREAK_MIN
+        };
         inner.kind = String::from(if long { "long" } else { "short" });
         inner.running = true;
         inner.end_at_ms = now_ms() + minutes * MINUTES_MS;
