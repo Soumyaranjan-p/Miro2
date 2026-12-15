@@ -51,7 +51,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE1MzY2RDUwNEU4RTEzNTEKUldSUkU0NU9VRzAycFZTM3ZTVXVOSkkvRmNQV1V2SitFTGwrYmlESWwyaVRxaXRnbUl2NmdFcG8K",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk1NzIwQkVGQjE4MTQ3NTcKUldSWFI0R3g3d3R5bGE0STg2bHU4TVVYOWU5b21FVUFsZFdpaGpmTFYxN0p3OU1TaS85b1V1cGcK",
       "endpoints": [
         "https://github.com/Soumyaranjan-p/Miro2/releases/latest/download/latest.json"
       ],
