@@ -135,4 +135,4 @@ cargo test --manifest-path src-tauri/Cargo.toml
 - `DESIGN.md` — visual authority: tokens, type, spacing, motion
 - `../SPEC.md` — feature spec
 - `../ARCHITECTURE.md` — systems, IPC contract and decisions
-- `docs/` — design trace and reference screenshots
+- `docs/` — design and verification notes
