@@ -132,6 +132,18 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 `npm run dev` alone serves the browser build at `http://localhost:1420`.
 
+### Releasing an auto-update
+
+Installed copies check `releases/latest/download/latest.json` for a newer signed release. Cut one with:
+
+```powershell
+npm run release -- patch        # or minor / major
+npm run release -- 0.1.2        # explicit version
+npm run release -- 0.1.2 --dry-run
+```
+
+The command syncs the version in `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock`, runs the checks, commits `chore(release): v<version>`, tags `v<version>` and pushes both. Pushing the tag runs `.github/workflows/release.yml`, which builds and publishes the signed Windows installers and updater files. It requires the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; use `--no-push` to inspect locally and `--skip-checks` only when checks already ran.
+
 ## Docs
 
 - `PRODUCT.md` — product intent, users and operating context

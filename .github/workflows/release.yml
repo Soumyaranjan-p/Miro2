@@ -50,6 +50,18 @@ jobs:
           if ($configVersion -ne $version) {
             throw "tauri.conf.json version $configVersion does not match package.json version $version."
           }
+          $cargoVersion = (Select-String -Path src-tauri/Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          if ($cargoVersion -ne $version) {
+            throw "Cargo.toml version $cargoVersion does not match package.json version $version."
+          }
+          $cargoLock = Get-Content src-tauri/Cargo.lock -Raw
+          if ($cargoLock -notmatch '(?m)^name = "miro"\r?\nversion = "([^"]+)"') {
+            throw "Could not find the miro package version in Cargo.lock."
+          }
+          $lockVersion = $Matches[1]
+          if ($lockVersion -ne $version) {
+            throw "Cargo.lock version $lockVersion does not match package.json version $version."
+          }
           Write-Host "Version $version matches tag $env:GITHUB_REF_NAME."
 
       - name: Build and publish signed release
