@@ -12,7 +12,7 @@
   position: relative;
   display: flex;
   justify-content: center;
-  /* The native window is fixed at 420 × 640; the shell pins to its top and
+  /* The native window is fixed at 520 × 640; the shell pins to its top and
      animates inside it, so the window never resizes (a resize rebuilds the
      WebView2 surface and blinks). */
   align-items: flex-start;
@@ -124,37 +124,90 @@
   color: var(--ss-text-faint);
 }
 
-/* The island box: two spring values own it — --r rises the notch out of the
-   sliver (4px → 38px), --e expands it to the full island (38px → 190px).
-   Width, height and the bottom radius derive from both, so every transition
-   is one continuous animation growing downward from the top edge, and
-   interruption is automatic. Pure black fill; flat top; only the bottom
-   corners round. */
+/* The island box: two springs own its size — the rise grows it out of the
+   sliver (4px → 30px), the expand grows it to the full island (30px → 190px).
+   Notch.tsx writes width and height directly on the element every spring
+   frame, growing downward from the top edge, so interruption is automatic.
+   The defaults below are the resting sliver for the first paint. The shell
+   itself is only the tab; the black silhouette, the top flares and the soft
+   shadow live on .notch-shape so they can paint past the tab edge without
+   being clipped. */
 .notch-shell {
   position: relative;
   flex: none;
-  width: calc(160px + 260px * var(--e, 0));
-  height: calc(4px + 34px * var(--r, 0) + 152px * var(--e, 0));
-  border-radius: 0 0
-    calc(3px + 13px * var(--r, 0) + 27px * var(--e, 0))
-    calc(3px + 13px * var(--r, 0) + 27px * var(--e, 0));
-  background: var(--i-fill);
-  overflow: hidden;
+  width: 150px;
+  height: 4px;
+  background: transparent;
+  overflow: visible;
 }
 
-/* ── collapsed layer: ring · time · visualizer, fades in with the rise ── */
+/* The silhouette: flat top flush with the screen edge, 16px rounded bottom
+   corners, and a 20 × 16 concave flare on each top corner. The flares are
+   radial-gradient quarter ellipses that overlap the tab by 1px so no seam
+   shows; the drop-shadow follows the whole alpha outline. Its blur radius is
+   half of the box-shadow value because a filter blur radius is a standard
+   deviation. */
+.notch-shape {
+  position: absolute;
+  inset: 0;
+  background: var(--i-fill);
+  border-radius: 0 0 16px 16px;
+  filter: drop-shadow(0 8px 12px rgb(0 0 0 / 0.18));
+  pointer-events: none;
+}
+
+.notch-shape::before,
+.notch-shape::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 21px;
+  /* Full height in every phase, including the idle sliver, so the top
+     curve reads the same at rest as it does collapsed and expanded. */
+  height: 16px;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+
+.notch-shape::before {
+  left: -20px;
+  background-image: radial-gradient(
+    ellipse 95.24% 100% at 0 100%,
+    transparent 98%,
+    #000 100%
+  );
+}
+
+.notch-shape::after {
+  right: -20px;
+  background-image: radial-gradient(
+    ellipse 95.24% 100% at 100% 100%,
+    transparent 98%,
+    #000 100%
+  );
+}
+
+/* ── collapsed layer: time centered on the tab, fades in with the rise ── */
 
 .island-collapsed {
   position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 var(--i-pad-x);
+  justify-content: center;
+  padding: 0 6px;
+  border-radius: 0 0 16px 16px;
+  overflow: hidden;
   opacity: 0;
   pointer-events: none;
-  transform: scale(0.984);
-  filter: blur(2px);
+  transform: translateY(-4px);
+}
+
+/* Collapsed, the tab is the clock alone: the ring and visualizer belong to
+   the expanded header. */
+.island-collapsed > .island-ring,
+.island-collapsed > .island-visualizer {
+  display: none;
 }
 
 /* ── expanded layer: rows fade in staggered, scaling from the notch ── */
@@ -166,30 +219,38 @@
   flex-direction: column;
   opacity: 0;
   pointer-events: none;
-  transform: scale(0.984);
-  filter: blur(2px);
+  transform: translateY(-2px);
 }
 
-/* One layout at a time: the leaving layer is gone in 100ms (softened by the
-   blur above), then the arriving layer fades in. Two sharp layouts at half
-   strength read as doubled clocks and rings, so they never overlap. */
+/* One layout at a time: the leaving layer fades out in 110ms, then the
+   arriving layer eases in from the top edge. Two sharp layouts at half
+   strength read as doubled clocks and rings, so they never overlap.
+
+   The layers slide and fade only. No blur and no scale: scaling or blurring
+   text makes the clock look out of focus while it moves. */
 .island-collapsed,
 .island-expanded {
   transition:
-    opacity 100ms var(--ease-fade),
-    transform 100ms var(--ease-fade),
-    filter 100ms var(--ease-fade);
+    opacity 110ms var(--ease-fade),
+    transform 140ms var(--ease-fade);
 }
 
-.notch-root[data-phase="collapsed"] .island-collapsed,
+/* Rising out of the sliver is quick: the clock shows with no delay. */
+.notch-root[data-phase="collapsed"] .island-collapsed {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 130ms var(--ease-fade),
+    transform 200ms var(--ease-out-quint);
+}
+
+/* Expanding starts at once so content lands with the shell spring. */
 .notch-root[data-phase="expanded"] .island-expanded {
   opacity: 1;
-  transform: scale(1);
-  filter: blur(0);
+  transform: translateY(0);
   transition:
-    opacity 120ms var(--ease-fade) 100ms,
-    transform 160ms var(--ease-out-quint) 100ms,
-    filter 120ms var(--ease-fade) 100ms;
+    opacity 140ms var(--ease-fade),
+    transform 220ms var(--ease-out-quint);
 }
 
 .notch-root[data-phase="expanded"] .island-expanded {
@@ -197,22 +258,29 @@
 }
 
 .island-row {
-  transform: scale(0.9);
-  transform-origin: 50% 0;
+  transform: translateY(-6px);
   opacity: 0;
+  /* Leaving rows step out bottom-up, quickly, so the collapse reads clean. */
   transition:
-    transform var(--i-fade-fast) var(--ease-out-quint),
-    opacity var(--i-fade-fast) var(--ease-fade);
+    transform 120ms var(--ease-fade),
+    opacity 100ms var(--ease-fade);
+  transition-delay: calc((2 - var(--row)) * 15ms);
 }
 
 .notch-root[data-phase="expanded"] .island-row {
-  transform: scale(1);
+  transform: translateY(0);
   opacity: 1;
+  /* Rows drop in with a plain ease-out and a small stagger, no overshoot. */
   transition:
     transform var(--i-row-duration) var(--ease-out-quint),
-    opacity var(--i-row-duration) var(--ease-fade);
-  /* Small stagger, one beat per row. */
+    opacity 160ms var(--ease-fade);
   transition-delay: calc(var(--row) * var(--i-stagger));
+}
+
+.island-collapsed,
+.island-expanded,
+.island-row {
+  will-change: transform, opacity;
 }
 
 /* ── header row: ring + date + time left, visualizer right ── */
@@ -246,20 +314,23 @@
   font-weight: var(--type-title-weight);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 
 .island-clock-collapsed {
   color: var(--i-text);
-  font-size: var(--type-title-size);
-  font-weight: var(--type-title-weight);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.01em;
+  letter-spacing: 0;
+  white-space: nowrap;
 }
 
 .island-collapsed-center {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
   transition: opacity 140ms var(--ease-out-quint);
 }
@@ -270,7 +341,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 1px 6px 1px 5px;
+  padding: 1px 5px 1px 4px;
   border-radius: var(--radius-pill);
   background: rgb(255 255 255 / 0.09);
   color: var(--i-text);
@@ -1091,6 +1162,11 @@
 .island-tab svg {
   width: 13px;
   height: 13px;
+  transition: transform 220ms var(--ease-out-quint);
+}
+
+.island-tab[data-active="true"] svg {
+  transform: scale(1.08);
 }
 
 @media (hover: hover) {
@@ -2620,6 +2696,7 @@
   flex-direction: column;
   gap: var(--space-2);
   padding: 9px var(--i-pad-x) 7px;
+  border-radius: 0 0 16px 16px;
   background: var(--i-fill);
   color: var(--i-text);
   opacity: 1;
@@ -3578,6 +3655,22 @@
   .fuel-value,
   .stat-meter-fill {
     transition-duration: 0.01ms;
+  }
+
+  /* §14 — the notch still switches layers, but without slide, scale, or
+     spring settle. */
+  .island-collapsed,
+  .island-expanded,
+  .island-row,
+  .island-tab,
+  .island-tab svg,
+  .island-strip {
+    transition-duration: 0.01ms;
+    transition-delay: 0ms;
+  }
+
+  .island-visualizer[data-playing="true"] i {
+    animation: none;
   }
 
   /* §14 — the volume popover appears without the grow-in; the rail still

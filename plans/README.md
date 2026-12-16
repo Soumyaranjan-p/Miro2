@@ -20,6 +20,7 @@ shell, the island layers, the pages, the volume popover and the water tab.
 | 010 | Make the native clip follow the shell on shrink | HIGH | Interruptibility | DONE |
 | 011 | Use tokens for the island row entrances and exits | MEDIUM | Cohesion, Easing | DONE |
 | 012 | Fade the notch out to Hidden and back in | LOW | Missed opportunity | DONE |
+| 013 | Smooth the notch expand from Collapsed to Expanded | HIGH | Performance, Easing | DONE |
 
 All four plans are executed and `npm run build` passes. Each is independent;
 there are no dependencies and any one can ship alone. 008 changes the feel of
@@ -32,6 +33,11 @@ Plans 009–012 are a focused re-audit of the four notch states
 010 fixes the native window clip cutting the shell on shrink. 011 swaps
 built-in row easings for tokens. 012 fades the Hidden pop. Execute in order
 009 → 010 → 011 → 012.
+
+Plan 013 is a follow-up to the Collapsed → Expanded restyle at commit
+`ad4ee4a`. It removes the inherited custom-property writes from the shell,
+keeps the drop-shadow that follows the flares, and tightens the row timing
+and shell spring so content settles with the shell (~300ms).
 
 ## Vetted and rejected
 

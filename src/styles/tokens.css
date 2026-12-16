@@ -54,9 +54,9 @@
   --i-dot-size: 5px;
   --i-dot-active-width: 18px;
   --i-pages: 5;
-  --i-row-duration: 260ms;
+  --i-row-duration: 220ms;
   --i-fade-fast: 100ms;
-  --i-stagger: 50ms;
+  --i-stagger: 25ms;
   --i-page-duration: 300ms;
   --i-row-gap: 10px;
 

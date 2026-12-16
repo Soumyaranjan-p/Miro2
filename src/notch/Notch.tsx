@@ -17,12 +17,11 @@ export default function Notch() {
   const hoverTimer = useRef(0);
   const leaveTimer = useRef(0);
 
-  // §3/§4 — two spring values own the shell: --r rises the notch out of the
-  // sliver, --e expands it to the full island. Width, height and the bottom
-  // radius derive from both, so every transition is one continuous animation
-  // and interruption is automatic: the springs keep their live values when
-  // the phase flips mid-flight. The momentum preset gives the slight
-  // overshoot the spec calls for.
+  // §3/§4 — two springs own the shell: the rise spring grows it out of the
+  // sliver and the expand spring grows it to the full island. Their values
+  // are written straight to the shell's width and height, so every transition
+  // is one continuous animation and interruption is automatic: the springs
+  // keep their live values when the phase flips mid-flight.
   const risen = phase === "collapsed" || phase === "expanded";
   const riseTarget = risen ? 1 : 0;
   const expandTarget = phase === "expanded" ? 1 : 0;
@@ -47,8 +46,8 @@ export default function Notch() {
 
   const applyRise = useCallback(
     (element: HTMLElement, r: number) => {
-      element.style.setProperty("--r", r.toFixed(4));
       riseValueRef.current = r;
+      element.style.height = `${(4 + 26 * r + 160 * expandValueRef.current).toFixed(2)}px`;
       const riseRest = Math.abs(r - riseTargetRef.current) <= 0.0015;
       const expandRest =
         Math.abs(expandValueRef.current - expandTargetRef.current) <= 0.0015;
@@ -58,7 +57,8 @@ export default function Notch() {
   );
   const applyExpand = useCallback(
     (element: HTMLElement, e: number) => {
-      element.style.setProperty("--e", e.toFixed(4));
+      element.style.width = `${(150 + 270 * e).toFixed(2)}px`;
+      element.style.height = `${(4 + 26 * riseValueRef.current + 160 * e).toFixed(2)}px`;
       expandValueRef.current = e;
       const expandRest = Math.abs(e - expandTargetRef.current) <= 0.0015;
       const riseRest = Math.abs(riseValueRef.current - riseTargetRef.current) <= 0.0015;
@@ -198,6 +198,7 @@ export default function Notch() {
         onPointerLeave={onLeave}
         onPointerDown={onPointerDown}
       >
+        <div className="notch-shape" aria-hidden="true" />
         <Island />
         {daySheet.card && phase === "expanded" && <DaySheetCard />}
         <TransientLayer />

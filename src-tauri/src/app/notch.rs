@@ -32,6 +32,7 @@ pub fn init_log(path: PathBuf) {
     }
 }
 
+
 /// Append one line to `notch.log` in the app data folder. A failure here
 /// never changes notch behaviour; logging is diagnostic only.
 pub fn trace(message: &str) {
@@ -57,18 +58,23 @@ pub fn trace(message: &str) {
         let _ = writeln!(file, "[{stamp}] {message}");
     }
 }
-const SLIVER_WIDTH: f64 = 160.0;
+const SLIVER_WIDTH: f64 = 150.0;
 const SLIVER_HEIGHT: f64 = 4.0;
-const COLLAPSED_WIDTH: f64 = 160.0;
-const COLLAPSED_HEIGHT: f64 = 38.0;
+const COLLAPSED_WIDTH: f64 = 150.0;
+const COLLAPSED_HEIGHT: f64 = 30.0;
 /// The native window never changes size after it appears. Resizing a
 /// WebView2 window forces its surface to be rebuilt, and the rebuild shows
 /// for a frame or two as an empty (transparent) window — the blink. So the
 /// window is always the largest rect any phase needs, the shell animates
 /// inside it, and a window region limits clicks and painting to the drawn
 /// shell (see `apply_region`).
-const WINDOW_WIDTH: f64 = 420.0;
+const WINDOW_WIDTH: f64 = 520.0;
 const WINDOW_HEIGHT: f64 = 640.0;
+/// Transparent room kept around the shell in the window region for the two
+/// top flares (20px out on each side, 16px tall). Only the drawn silhouette
+/// is included, so the region never blocks tabs below the notch.
+const FLARE_WIDTH: f64 = 20.0;
+const FLARE_HEIGHT: f64 = 16.0;
 /// Shell rects per phase, in logical px. These are what is drawn and what
 /// the window region follows; the window itself stays WINDOW_WIDTH ×
 /// WINDOW_HEIGHT and the frontend centres the shell in it.
@@ -597,6 +603,12 @@ fn dimensions(phase: NotchPhase, hud: bool) -> (f64, f64) {
 /// the shell settles (or the fallback deadline), so the clip never cuts the
 /// still-tall shell mid-spring.
 fn apply_phase(window: &WebviewWindow, phase: NotchPhase, hud: bool) -> tauri::Result<()> {
+    // Cancel any pending shrink when expanding: a new expand must win
+    if phase == NotchPhase::Expanded {
+        if let Ok(mut pending) = PENDING_SHRINK.lock() {
+            *pending = None;
+        }
+    }
     if phase == NotchPhase::Hidden {
         return Ok(());
     }
@@ -672,7 +684,6 @@ fn settled_matches_target(settled: (u32, u32), phase: NotchPhase, hud: bool) -> 
 /// True when the target rect is smaller than the region now cut, in either
 /// axis. The current region is logical px derived from the last rect applied.
 fn target_is_shrink(window: &WebviewWindow, phase: NotchPhase, hud: bool) -> bool {
-    let (target_width, target_height) = dimensions(phase, hud);
     let last = match LAST_REGION.lock() {
         Ok(last) => *last,
         Err(_) => return false,
@@ -687,8 +698,11 @@ fn target_is_shrink(window: &WebviewWindow, phase: NotchPhase, hud: bool) -> boo
         .map(|monitor| monitor.scale_factor())
         .unwrap_or(1.0)
         .max(0.01);
+    let target = region_rect(phase, hud, scale);
     let current_width = f64::from(last.right - last.left) / scale;
     let current_height = f64::from(last.bottom - last.top) / scale;
+    let target_width = f64::from(target.right - target.left) / scale;
+    let target_height = f64::from(target.bottom - target.top) / scale;
     target_width < current_width - 0.5 || target_height < current_height - 0.5
 }
 
@@ -717,9 +731,9 @@ fn window_rect(monitor: &Monitor) -> (i32, i32, u32, u32) {
     )
 }
 
-/// Rect of the region cuts relative to the (420 × 640) window, in physical
-/// px. A region is only reapplied when this tuple changes, so an unchanged
-/// phase never repaints or re-clips the window.
+/// Rect of the region cuts relative to the fixed window, in physical px. A
+/// region is only reapplied when this tuple changes, so an unchanged phase
+/// never repaints or re-clips the window.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct RegionRect {
     left: i32,
@@ -733,6 +747,30 @@ struct RegionRect {
 /// all, and a slow tick must not re-apply the rect it already set.
 static LAST_REGION: Mutex<Option<RegionRect>> = Mutex::new(None);
 
+/// Region rect for a phase, in physical px, clamped to the fixed window. The
+/// shell rect includes the two top flares on the sides and, for the short
+/// sliver, below the shell; the top stays at 0 because the tab sits flush
+/// with the screen edge. No shadow or extra padding is included, so clicks
+/// outside the drawn notch reach the window below.
+fn region_rect(phase: NotchPhase, hud: bool, scale: f64) -> RegionRect {
+    let (shell_width, shell_height) = dimensions(phase, hud);
+    let flare_x = (FLARE_WIDTH * scale).round() as i32;
+    let left = (((WINDOW_WIDTH - shell_width) / 2.0) * scale).round() as i32;
+    let right = left + (shell_width * scale).round().max(1.0) as i32;
+    // The flares are 16px tall, so the idle 4px sliver still needs room for
+    // them; collapsed and expanded are already taller than the flares.
+    let bottom = (shell_height.max(FLARE_HEIGHT) * scale).round().max(1.0) as i32;
+    let window_right = (WINDOW_WIDTH * scale).round() as i32;
+    let window_bottom = (WINDOW_HEIGHT * scale).round() as i32;
+    let left_clamped = (left - flare_x).max(0);
+    RegionRect {
+        left: left_clamped,
+        top: 0,
+        right: (right + flare_x).clamp(left_clamped + 1, window_right),
+        bottom: bottom.min(window_bottom),
+    }
+}
+
 /// Remember the rect we last cut, so asking again is a no-op. The region is
 /// part of the window's paint and hit-test state: reapplying an unchanged
 /// rect forces a repaint for nothing, which read as a blink in its own
@@ -743,17 +781,7 @@ fn apply_region_if_changed(
     phase: NotchPhase,
     hud: bool,
 ) {
-    let (shell_width, shell_height) = dimensions(phase, hud);
-    let scale = monitor.scale_factor();
-    let width = (shell_width * scale).round().max(1.0) as i32;
-    let height = (shell_height * scale).round().max(1.0) as i32;
-    let left = (((WINDOW_WIDTH - shell_width) / 2.0) * scale).round() as i32;
-    let rect = RegionRect {
-        left,
-        top: 0,
-        right: left + width,
-        bottom: height,
-    };
+    let rect = region_rect(phase, hud, monitor.scale_factor());
     let changed = match LAST_REGION.lock() {
         Ok(mut last) => {
             let was = *last;
@@ -1001,12 +1029,12 @@ mod tests {
     #[test]
     fn settled_size_matches_only_near_the_target() {
         assert!(settled_matches_target(
-            (160, 38),
+            (150, 30),
             NotchPhase::Collapsed,
             false
         ));
         assert!(settled_matches_target(
-            (162, 36),
+            (152, 28),
             NotchPhase::Collapsed,
             false
         ));
@@ -1016,10 +1044,28 @@ mod tests {
             false
         ));
         assert!(!settled_matches_target(
-            (160, 100),
+            (150, 45),
             NotchPhase::Collapsed,
             false
         ));
-        assert!(settled_matches_target((160, 4), NotchPhase::Sliver, false));
+        assert!(settled_matches_target((150, 4), NotchPhase::Sliver, false));
+    }
+
+    #[test]
+    fn region_includes_the_top_flares_without_extra_bottom_padding() {
+        let sliver = region_rect(NotchPhase::Sliver, false, 1.0);
+        assert_eq!((sliver.left, sliver.top, sliver.right, sliver.bottom), (165, 0, 355, 16));
+
+        let collapsed = region_rect(NotchPhase::Collapsed, false, 1.0);
+        assert_eq!(
+            (collapsed.left, collapsed.top, collapsed.right, collapsed.bottom),
+            (165, 0, 355, 30)
+        );
+
+        let expanded = region_rect(NotchPhase::Expanded, false, 1.0);
+        assert_eq!(
+            (expanded.left, expanded.top, expanded.right, expanded.bottom),
+            (30, 0, 490, 190)
+        );
     }
 }

@@ -23,13 +23,12 @@ interface BluetoothTransient extends TransientBase {
 
 type Transient = ChargingTransient | BluetoothTransient;
 
-/** Omit must distribute over the union or the kind-specific keys vanish. */
 type TransientInput =
   | Omit<ChargingTransient, "id">
   | Omit<BluetoothTransient, "id">;
 
 /** Long enough to read, short enough to never feel like an interruption. */
-const CHARGING_MS = 2_600;
+const CHARGING_MS = 1_000;
 const BLUETOOTH_MS = 3_000;
 const EXIT_MS = 200;
 /** Keep the pill risen past the card, plus one poll of slack, matching the
@@ -46,19 +45,6 @@ const ttl = (transient: Transient) =>
  * block whatever the user is doing; events queue and play one at a time.
  * Enter and exit take the same vertical path (§7), exit is faster than enter,
  * and reduced motion swaps the movement for a cross-fade in CSS.
- *
- * Idle silver counts as a phase too: while the notch rests as a 4px sliver
- * the card has no window to live in, so each show asks the machine to rise
- * to the collapsed pill and hold until the card is done, exactly as a volume
- * change or a Wi-Fi join does. Browser preview has no native machine, so the
- * preview phase is raised instead.
- *
- * The card itself is built from the stageshow kit: `Count` rolls the level
- * figure from empty up to its real value (the focal point, Title step), and
- * `Meter` draws the level under the copy. `Meter` is a bar, so in the
- * collapsed pill its height folds to zero rather than being hidden, which
- * would restart its fill transition. A connect also sends one ring out of the
- * well; a disconnect stays still, because it is information, not a moment.
  */
 export function TransientLayer() {
   const { power, bluetooth, phase, isPreview, setPreviewPhase } = useModel();
@@ -113,7 +99,8 @@ export function TransientLayer() {
   /** Exit the current card along its entry path, then show the next one.
    *  With nothing on screen there is nothing to exit: the first card enters
    *  straight away, otherwise it would mount in the exit pose and the notch
-   *  would sit empty for 200ms first, a blink. */
+   *  would sit empty for 200ms first, a blink.
+   */
   const dequeueAndShow = useCallback(() => {
     if (!currentRef.current) {
       present(queueRef.current.shift() ?? null);
@@ -145,17 +132,17 @@ export function TransientLayer() {
     [dequeueAndShow],
   );
 
-  // Charger transitions. The first read never animates: plugging in before
-  // Miro starts is not an event, it is just the state of the machine.
+  // Charger transitions. Show card even when notch is idle.
   useEffect(() => {
     const charging = power?.charging ?? false;
     const prev = prevChargingRef.current;
     prevChargingRef.current = charging;
+    // Original condition: only show on transition to charging
     if (prev === null || prev === charging || !charging) return;
     enqueue({ kind: "charging", batteryPercent: power?.batteryPercent ?? null });
   }, [power, enqueue]);
 
-  // Bluetooth audio devices coming and going, diffed by endpoint id.
+  // Bluetooth audio devices coming and going, show on any state change
   useEffect(() => {
     const devices = bluetooth?.devices ?? [];
     const prev = prevDevicesRef.current;
@@ -243,7 +230,10 @@ export function TransientLayer() {
           )}
         </span>
         {level != null && (
-          <span className="transient-reading" aria-label={`${level} percent battery`}>
+          <span
+            className="transient-reading"
+            aria-label={`${level} percent battery`}
+          >
             <Count
               value={level}
               className="t-title tnum"

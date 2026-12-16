@@ -133,9 +133,11 @@ export function Island() {
   }, [page]);
 
   const playing = media?.playing ?? false;
-  const time = `${String(clock.getHours()).padStart(2, "0")}:${String(
+  const hour24 = clock.getHours();
+  const hour12 = hour24 % 12 || 12;
+  const time = `${String(hour12).padStart(2, "0")}:${String(
     clock.getMinutes(),
-  ).padStart(2, "0")}`;
+  ).padStart(2, "0")} ${hour24 >= 12 ? "PM" : "AM"}`;
   const date = dateFmt.format(clock).replace(", ", " ");
   /* The page the strip is actually showing: swipes move the strip locally,
      so the shell's chrome has to follow the strip, not the stored page. */
