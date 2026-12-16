@@ -1,6 +1,6 @@
 [package]
 name = "miro"
-version = "0.1.1"
+version = "0.1.2"
 description = "Miro - a living notch for Windows"
 authors = ["Soumyaranjan Parida"]
 edition = "2024"
