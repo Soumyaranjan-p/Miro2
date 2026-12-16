@@ -32,19 +32,6 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/* States a user must see: the notch goes expanded and stays until the user
-   acts or the flow ends. Focus is the one exception: while a session runs,
-   the prompt waits in the background instead of stealing the island. */
-function shouldShowIsland(status: UpdaterState["status"], focusActive: boolean): boolean {
-  if (focusActive) return false;
-  return (
-    status === "available" ||
-    status === "downloading" ||
-    status === "installing" ||
-    status === "error" ||
-    status === "installed"
-  );
-}
 
 export function UpdatePrompt() {
   const { snapshot, phase, isPreview, setPreviewPhase } = useModel();
@@ -71,7 +58,11 @@ export function UpdatePrompt() {
       status === "installed" ||
       showError);
 
-  const holdIsland = isTauri && shouldShowIsland(status, focusActive);
+  /* Hold only while the prompt is actually on screen. A failed update
+     check with no version sets status "error" while the prompt stays
+     hidden; holding on the status alone pinned the island expanded and
+     focused with nothing to dismiss, so it never collapsed again. */
+  const holdIsland = isTauri && visible;
 
   /* When a state the user must see arrives, open the island once for that
      state and version. The ref stops repeat clicks fighting the user. */
@@ -84,7 +75,7 @@ export function UpdatePrompt() {
       if (phase !== "expanded") setPreviewPhase("expanded");
       return;
     }
-    void notchExpand();
+    void notchExpand("update-prompt");
   }, [visible, status, version, isPreview, phase, setPreviewPhase]);
 
   /* Hold the expanded phase while download, install, error or done is on
@@ -96,25 +87,25 @@ export function UpdatePrompt() {
     if (!isTauri) return;
     if (holdIsland && !heldRef.current) {
       heldRef.current = true;
-      void notchTyping(true);
+      void notchTyping(true, "update-prompt");
     }
     if (!holdIsland && heldRef.current) {
       heldRef.current = false;
       expandedForRef.current = null;
-      void notchTyping(false);
+      void notchTyping(false, "update-prompt");
     }
   }, [holdIsland]);
 
   /* Release on unmount too, so a closed view never leaves the island held. */
   useEffect(
     () => () => {
-      if (heldRef.current && isTauri) void notchTyping(false);
+      if (heldRef.current && isTauri) void notchTyping(false, "update-prompt");
     },
     [],
   );
 
   /* Installed fallback: show "Update complete", then clear. The hold effect
-     above releases the island when status leaves shouldShowIsland. */
+     above releases the island when the prompt leaves the screen. */
   useEffect(() => {
     if (status !== "installed") return;
     setInstalledTick((tick) => tick + 1);
@@ -127,7 +118,7 @@ export function UpdatePrompt() {
   const install = useCallback(() => {
     if (focusActive) return;
     if (isPreview) setPreviewPhase("expanded");
-    else void notchExpand();
+    else void notchExpand("update-prompt");
     void downloadAndInstallUpdate();
   }, [focusActive, isPreview, setPreviewPhase]);
 
@@ -145,7 +136,7 @@ export function UpdatePrompt() {
     setDismissedVersion(null);
     expandedForRef.current = null;
     if (isPreview) setPreviewPhase("expanded");
-    else void notchExpand();
+    else void notchExpand("update-prompt");
     void downloadAndInstallUpdate();
   }, [focusActive, isPreview, setPreviewPhase]);
 

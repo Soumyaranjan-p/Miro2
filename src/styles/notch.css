@@ -2782,6 +2782,51 @@
   color: var(--i-dim);
 }
 
+/* AI tokens by agent: the combined total already sits in the Tokens column
+   of the ledger above, so this list only splits it per agent and model.
+   Each row pairs the agent name (with its model beside it) to its total;
+   an agent that exposes no token data says "Not available". */
+.daysheet-tokens {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.daysheet-token-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.daysheet-token-name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  color: var(--i-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.daysheet-token-model {
+  color: var(--i-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.daysheet-token-value {
+  flex: none;
+  color: var(--i-text);
+}
+
+.daysheet-token-missing {
+  flex: none;
+  color: var(--i-dim);
+}
+
 .daysheet-sr {
   position: absolute;
   width: 1px;

@@ -28,8 +28,19 @@ pub fn notch_state(runtime: State<'_, NotchRuntime>) -> NotchState {
 /// Click-to-expand: the collapsed notch is clicked, the machine jumps to
 /// expanded and the hover flow resumes from there.
 #[tauri::command]
-pub fn notch_expand(runtime: State<'_, NotchRuntime>) {
+pub fn notch_expand(runtime: State<'_, NotchRuntime>, source: Option<String>) {
+    let from = source.unwrap_or_else(|| String::from("unknown"));
+    crate::app::notch::trace(&format!("command notch_expand from {from}"));
     runtime.request(NotchPhase::Expanded);
+}
+
+/// Dismiss-to-idle: let the notch sink back to its resting sliver after the
+/// Day Sheet card closes, instead of staying expanded on the page behind it.
+#[tauri::command]
+pub fn notch_collapse(runtime: State<'_, NotchRuntime>, source: Option<String>) {
+    let from = source.unwrap_or_else(|| String::from("unknown"));
+    crate::app::notch::trace(&format!("command notch_collapse from {from}"));
+    runtime.request(NotchPhase::Sliver);
 }
 
 /// Hold the collapsed pill up for `hold_ms`. The transient cards (charging,
@@ -88,7 +99,14 @@ pub fn notch_prefs_get(runtime: State<'_, NotchRuntime>) -> NotchPrefsState {
 /// leaving, and give the window keyboard focus so the input can be typed in.
 /// `false` on blur releases both.
 #[tauri::command]
-pub fn notch_typing(runtime: State<'_, NotchRuntime>, window: tauri::WebviewWindow, active: bool) {
+pub fn notch_typing(
+    runtime: State<'_, NotchRuntime>,
+    window: tauri::WebviewWindow,
+    active: bool,
+    source: Option<String>,
+) {
+    let from = source.unwrap_or_else(|| String::from("unknown"));
+    crate::app::notch::trace(&format!("command notch_typing active={active} from {from}"));
     runtime.set_typing(&window, active);
 }
 

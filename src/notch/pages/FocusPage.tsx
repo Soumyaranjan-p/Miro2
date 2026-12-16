@@ -74,6 +74,11 @@ export function FocusPage() {
 
   useEffect(() => () => window.clearTimeout(doneTimer.current), []);
 
+  /* Leaving the page with the custom field focused must release the hold:
+     removing a focused input does not fire blur, and a stuck hold pins the
+     notch expanded forever. */
+  useEffect(() => () => setTyping(false, "focus-unmount"), [setTyping]);
+
   const state = running
     ? "Focusing"
     : paused
@@ -112,6 +117,9 @@ export function FocusPage() {
     const chosen = Math.min(240, Math.max(1, parsed));
     rememberFocusMinutes(chosen);
     startFocus(chosen);
+    // The field disables itself once the session runs, so release the hold
+    // here instead of trusting a blur that may never fire.
+    setTyping(false, "focus-start");
   };
 
   return (
@@ -187,7 +195,7 @@ function PresetPicker({
   onPick: (minutes: number) => void;
   onCustomChange: (value: string) => void;
   onSubmitCustom: (value: string) => void;
-  onTyping: (active: boolean) => void;
+  onTyping: (active: boolean, source?: string) => void;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const [geometry, setGeometry] = useState({ x: 0, width: 0 });
@@ -272,8 +280,8 @@ function PresetPicker({
           onChange={(event) =>
             onCustomChange(event.target.value.replace(/[^\d]/g, ""))
           }
-          onFocus={() => onTyping(true)}
-          onBlur={() => onTyping(false)}
+          onFocus={() => onTyping(true, "focus-input")}
+          onBlur={() => onTyping(false, "focus-input")}
           onSubmitValue={onSubmitCustom}
         />
       </span>

@@ -96,6 +96,20 @@ export default function Notch() {
     [],
   );
 
+  // Losing window focus while a field is focused (alt-tab, clicking another
+  // app) does not always fire blur on the field. Blur it here so the typing
+  // hold is released and the notch can collapse again.
+  useEffect(() => {
+    const onBlur = () => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active.closest(".notch-shell")) {
+        active.blur();
+      }
+    };
+    window.addEventListener("blur", onBlur);
+    return () => window.removeEventListener("blur", onBlur);
+  }, []);
+
   // A due Day Sheet card rises the notch once per day. Collapsing it by
   // hand does not re-raise it: the same card date is never auto-shown
   // twice. A hidden notch (fullscreen, hotkey) is never forced open;
@@ -108,7 +122,7 @@ export default function Notch() {
     if (cardDate === autoShownRef.current) return;
     if (phase !== "sliver" && phase !== "collapsed") return;
     autoShownRef.current = cardDate;
-    void notchExpand();
+    void notchExpand("daysheet-auto");
   }, [cardDate, cardIsCurrent, phase, isPreview]);
 
   useEffect(() => {
@@ -164,7 +178,7 @@ export default function Notch() {
       // deliberate gesture the README promises ("a click opens it directly"),
       // and waiting for the hover to reach the collapsed pill first meant a
       // click-and-move-down did nothing at all.
-      if (phase === "collapsed" || phase === "sliver") void notchExpand();
+      if (phase === "collapsed" || phase === "sliver") void notchExpand("notch-click");
       return;
     }
     clearTimers();

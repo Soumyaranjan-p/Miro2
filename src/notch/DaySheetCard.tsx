@@ -93,11 +93,11 @@ function groupsFor(card: CardData): {
       averageFormat: formatCount,
     },
     {
-      label: "Claude",
-      value: card.claudeTotal,
+      label: "Tokens",
+      value: card.tokenTotal,
       format: fmtTokens,
       suffix: "",
-      average: card.averages.claudeTokens,
+      average: card.averages.tokenTotal,
       averageFormat: formatTokenCount,
     },
     {
@@ -174,12 +174,12 @@ function AnimatedValue({
  * The end-of-day card: one sheet day against its own recent averages,
  * in the notch's own ink. Focus leads as the one result; the other four
  * metrics read as a ledger, metric names as column heads, the day on one
- * row and its average directly beneath. That alignment lets the eye
- * compare across metrics in one pass, and says "average" once as a row
- * label instead of five times inside the numbers. Unknown metrics read
- * "no data" instead of a fabricated zero. One word per thing: the average is
- * "Avg" in the lead and in the row head, and every missing number reads
- * "no data".
+ * row and its average directly beneath. The Tokens column is the combined
+ * daily total; the AI tokens list below it splits that total by agent and
+ * model, and names each agent that reports no token data as "Not
+ * available". Unknown metrics read "no data" instead of a fabricated zero.
+ * One word per thing: the average is "Avg" in the lead and in the row
+ * head, and every missing number reads "no data".
  */
 export function DaySheetCard() {
   const { daySheet, dismissDaySheetCard } = useModel();
@@ -321,6 +321,34 @@ export function DaySheetCard() {
           </tr>
         </tbody>
       </table>
+
+      {(card.tokens.length > 0 || card.tokensUnavailable.length > 0) && (
+        <div className="daysheet-tokens">
+          <span className="t-label daysheet-col-head">AI tokens</span>
+          {card.tokens.map((line) => (
+            <div
+              className="daysheet-token-row"
+              key={`${line.user}:${line.agent}:${line.model}`}
+            >
+              <span className="daysheet-token-name t-label">
+                {line.agent}
+                <span className="daysheet-token-model tnum">{line.model}</span>
+              </span>
+              <span className="daysheet-token-value t-title tnum">
+                {formatTokenCount(line.total)}
+              </span>
+            </div>
+          ))}
+          {card.tokensUnavailable.map((agent) => (
+            <div className="daysheet-token-row" key={`unavailable:${agent}`}>
+              <span className="daysheet-token-name t-label">{agent}</span>
+              <span className="t-label daysheet-token-missing">
+                Not available
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="daysheet-footer">
         <span className="daysheet-dots" aria-hidden="true">

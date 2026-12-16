@@ -12,7 +12,7 @@ Miro rests as a thin sliver at the top edge. Hovering is staged: a deliberate 12
 - **Typing hold** — any notch input keeps the notch expanded and focused so it cannot walk down mid-sentence.
 - **Escape hatch** — `Ctrl + Alt + Shift + N` hides or restores the notch.
 - **Transient moments** — the charger being plugged in and Bluetooth audio devices connecting/disconnecting play a short self-dismissing card inside the notch (unplugging shows nothing). Cards queue one at a time and never steal focus.
-- **Day Sheet** — once a day the notch raises an end-of-day card summarizing focus time and rounds, water, tasks done/total, Claude tokens, and tracks played, each against its 7-day average where there is enough history. It keeps a local daily log (see below), can be dismissed for the day, and can be turned off in Settings.
+- **Day Sheet** — once a day the notch raises an end-of-day card summarizing focus time and rounds, water, tasks done/total, AI tokens by agent and model plus the combined daily total, and tracks played, each against its 7-day average where there is enough history. It keeps a local daily log (see below), can be dismissed for the day, and can be turned off in Settings.
 - **Quiet chrome** — no taskbar button, no tray icon, no autostart; it sits on the primary monitor only and runs until you end the process.
 
 ## Pages
@@ -21,7 +21,7 @@ Miro rests as a thin sliver at the top edge. Hovering is staged: a deliberate 12
 |---|---|
 | **Now Playing** | The system media session (SMTC): artwork, title/artist, transport (previous / play-pause / next), and a scrubber you can drag or drive with ←/→, Home and End. A stream with no duration gets a “Live” pill instead of a scrubber; titles that don't fit scroll one slow pass. The speaker button opens a master-volume slider (drag it, use ←/→, or wheel over the icon in ±5 steps; double-click or right-click mutes). The captions button swaps the body to synced lyrics (previous / current / next line from LRCLIB) while the transport and progress stay put underneath. |
 | **Widgets** | A read-only glance page: focus timer state with round dots, today's water against your goal, your next open task, and a month calendar with today filled. |
-| **AI Usage** | Local token usage for Claude Code, Codex, Devin, opencode and Zcode as fuel gauges — the emptiest allowance leads, flagged “Running low” under 20% left; hover any gauge for used / limit / reset detail. Windows notifications fire at 80% and 95% of a window, once per reset cycle. |
+| **AI Usage** | Local token usage for Claude Code, Codex, Cursor, Devin, Gemini CLI, GitHub Copilot, opencode and Zcode as fuel gauges — the emptiest allowance leads, flagged “Running low” under 20% left; hover any gauge for used / limit / reset detail. Windows notifications fire at 80% and 95% of a window, once per reset cycle. |
 | **Focus** | A Pomodoro-style timer: 25/50/90-minute presets or any custom length from 1–240 minutes (the picker locks while a session is live). Timestamp-based, so sleep or a throttled PC cannot lose time. On completion it chimes, posts a Windows notification, and auto-starts the break — 5 minutes, or 15 after the fourth of four rounds. The next focus session never auto-starts; you press Start. |
 | **Water** | Set a daily goal (0.5–10 L), then tap glasses in the ring to pour up to that glass (tap a full glass to drain back), or use +Glass / Undo. A day strip (08:00–22:00) marks each pour and estimates when the next glass is due — display only, no reminder fires. Resets at local midnight. |
 | **Layouts** | Arranges your open windows. Up to four window chips sit on top — click one to focus it, drag to reorder — and eight layouts (2/3/4 columns, two stack-and-large splits, a 2×2 grid, and two 3-top + 1-bottom splits) tile them on the front-most window's monitor with 8 px gaps. Apps too big for their tile stay overlapping and are named in a status warning; **Restore** puts every window back where it was before the first layout of the session. Your last-used layout is remembered. |
@@ -35,8 +35,11 @@ The usage engine reads only what each tool already stores locally and keeps only
 | Provider | Local source |
 |---|---|
 | Claude Code | `~/.claude/projects/**/*.jsonl` — assistant messages only, deduped on message/request id, files touched in the last 8 days |
-| Codex | `~/.codex/sessions/**/*.jsonl` — `rate_limits` events only (primary/secondary used-percent, no token fallback) |
+| Codex | `~/.codex/sessions/**/*.jsonl` — `rate_limits` events for gauges, `turn_context` model plus token usage events for Day Sheet tokens |
+| Cursor | Detected from its app data folder; Cursor keeps no local token counts, so the Day Sheet shows "Not available" |
 | Devin | Devin Desktop's local quota snapshot (`%APPDATA%\Devin\User\globalStorage\state.vscdb`; legacy Windsurf path as fallback) |
+| Gemini CLI | `~/.gemini/tmp/*/chats/session-*.jsonl` and older `.json` sessions (per-message tokens and model) |
+| GitHub Copilot | Detected from its extension folders; Copilot keeps no local token counts, so the Day Sheet shows "Not available" |
 | opencode | `~/.local/share/opencode/opencode.db` (`session_message` token totals, `session` aggregates as fallback) |
 | Zcode | `~/.zcode/cli/db/db.sqlite` (`turn_usage`) |
 
@@ -46,12 +49,12 @@ Lyrics are the one network feature: fetched from [LRCLIB](https://lrclib.net) fo
 
 The end-of-day card summarizes a **sheet day**: a day that ends at a configurable local hour (04:00 by default, so an evening that runs past midnight still belongs together). At the configured show time (22:00 by default) the card raises the notch once with that day so far, labelled "so far" because it is compared against full days; if the app was closed at show time, the last completed day's card appears on next launch instead. Dismissing (button or Escape) is recorded, so a day shows at most once; the whole card can be switched off in Settings. Before the show time, an earlier missed card is still due; a completed day with no log record at all shows nothing.
 
-A versioned local log (`day-sheet.json`, see below) records one entry per sheet day, updated as events happen, so a crash or quit mid-day keeps the day. Missing data is stored as unknown (`null`), never as zero: a day the app never ran, or Claude usage before the first entry that day, reads as no data rather than a fabricated 0.
+A versioned local log (`day-sheet.json`, see below) records one entry per sheet day, updated as events happen, so a crash or quit mid-day keeps the day. Missing data is stored as unknown (`null`), never as zero: a day the app never ran, or token usage before the first entry that day, reads as no data rather than a fabricated 0.
 
 - **Focus** — completed focus sessions credit their planned minutes and one round to the sheet day they complete in. Pauses do not inflate the minutes, because the session end moves with them.
 - **Water** — pours add (and Undo subtracts) from the sheet day of the pour's own timestamp. This is independent of the Water page's own midnight reset.
 - **Tasks** — toggling a task done stamps the sheet day it completed on; reopening subtracts from that same day, never below zero. The card's total is the task list size when the card is computed (snapshotted into the record once a completed day's card is built; the current day always reads live).
-- **Claude tokens** — the deduped transcript entries the usage adapter already reads are summed directly per sheet day: their timestamps place each entry, and the four counters (input, output, cache creation, cache read) are stored separately. The card shows their total, matching the Usage page windows. Past days freeze after their first final sum, so transcripts being deleted on their rolling 8-day window cannot rewrite history, and the current day can never shrink when a file vanishes.
+- **AI tokens** — every usage adapter returns the same record shape: user, agent, model, date, input tokens, output tokens, cached tokens and total. Claude Code, Codex and Gemini CLI read their own local session logs; Cursor and GitHub Copilot expose no local token counts, so the card labels them "Not available" instead of zero. Adding an agent only needs a new adapter file; the Day Sheet itself has no agent-specific code. When several agents run in one day, the card lists each agent and model separately, with the combined daily total in the ledger above. Past days freeze per agent line after first write, and the current day keeps the highest value per counter when a log file vanishes or shrinks.
 - **Tracks played** — a play counts only after 30 seconds of actual playback (half the track when it is shorter than 60 seconds), so skips never count. Playback credit is capped by wall time per poll, so seeks and sleep gaps earn nothing. The last track key and its counted flag persist, so restarting mid-song does not recount.
 
 Comparisons are per metric: the average of the previous 7 days **that have that metric**, hidden when fewer than 3 such days exist. Consistency reads as a sentence plus one dot per counted day, active meaning at least one focus round or completed task: "Active 5 of the last 7 days", neutral either way, with no streaks to break. In the first week the denominator counts only days since install ("Active 2 of 3 days").
@@ -64,7 +67,7 @@ Everything persists on this machine, in Tauri's app-data folder for `com.miro.ap
 
 - `state.json` — to-do list, water goal and pours, focus minutes and completions today, and dropped files (no page shows them; see Known edges).
 - `usage-settings.json` — which AI-usage providers are enabled.
-- `day-sheet.json` — the versioned Day Sheet log and settings (current format v3): per-sheet-day focus, water, tasks, split Claude tokens, tracks played, the install date behind first-week consistency, and the last dismissed card day. Records older than 90 days are pruned.
+- `day-sheet.json` — the versioned Day Sheet log and settings (current format v4): per-sheet-day focus, water, tasks, token lines per agent and model, tracks played, the install date behind first-week consistency, and the last dismissed card day. Records older than 90 days are pruned.
 
 Format changes migrate existing records and never reset them: the original file is backed up first (`day-sheet.json.v2.bak` beside it for a v2 original), then rewritten at the current version with every record preserved. Unreadable files are backed up as `.corrupt.bak` and left on disk untouched.
 

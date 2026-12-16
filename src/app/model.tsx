@@ -25,6 +25,7 @@ import {
   mockPowerState,
   mockWifiState,
   mockSystemState,
+  notchCollapse,
   notchExpand,
   notchTyping,
   onBluetoothUpdate,
@@ -124,7 +125,7 @@ interface NotchModel {
   removeShelfItem: (id: string) => void;
   clearShelf: () => void;
   openShelfItem: (path: string, reveal?: boolean) => void;
-  setTyping: (active: boolean) => void;
+  setTyping: (active: boolean, source?: string) => void;
 }
 
 const ModelContext = createContext<NotchModel | null>(null);
@@ -298,7 +299,7 @@ export function NotchProvider({ children }: { children: ReactNode }) {
           setSnapshot((current) =>
             current ? { ...current, notch: { ...current.notch, page: "shelf" } } : current,
           );
-          void notchExpand();
+          void notchExpand("drag-enter");
         },
         onDrop: (paths) => {
           setDragActive(false);
@@ -757,8 +758,8 @@ export function NotchProvider({ children }: { children: ReactNode }) {
     if (import.meta.env.DEV) console.info("[preview] open", path, reveal);
   }, []);
 
-  const setTyping = useCallback((active: boolean) => {
-    void notchTyping(active);
+  const setTyping = useCallback((active: boolean, source = "input") => {
+    void notchTyping(active, source);
   }, []);
 
   /* ── day sheet ── */
@@ -779,7 +780,11 @@ export function NotchProvider({ children }: { children: ReactNode }) {
 
   const dismissDaySheetCard = useCallback(() => {
     void dismissDaySheet()
-      .then(setDaySheetState)
+      .then((next) => {
+        setDaySheetState(next);
+        if (isTauri) void notchCollapse("daysheet-dismiss");
+        else setPreviewPhase((current) => (current === "expanded" ? "sliver" : current));
+      })
       .catch(() => undefined);
   }, []);
 

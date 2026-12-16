@@ -1,3 +1,5 @@
+use std::io::Write;
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
@@ -19,6 +21,42 @@ use super::monitor::top_center_rect;
 use crate::ipc::types::NotchState;
 
 const WINDOW_LABEL: &str = "notch";
+/// State log path, set once at startup. Only phase, hold, visibility and
+/// request changes are written, so the file stays small and readable.
+static LOG_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
+const LOG_MAX_BYTES: u64 = 1_000_000;
+
+pub fn init_log(path: PathBuf) {
+    if let Ok(mut slot) = LOG_PATH.lock() {
+        *slot = Some(path);
+    }
+}
+
+/// Append one line to `notch.log` in the app data folder. A failure here
+/// never changes notch behaviour; logging is diagnostic only.
+pub fn trace(message: &str) {
+    let path = match LOG_PATH.lock() {
+        Ok(slot) => slot.clone(),
+        Err(_) => None,
+    };
+    let Some(path) = path else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if std::fs::metadata(&path).is_ok_and(|meta| meta.len() > LOG_MAX_BYTES) {
+        let _ = std::fs::rename(&path, path.with_extension("log.old"));
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f");
+        let _ = writeln!(file, "[{stamp}] {message}");
+    }
+}
 const SLIVER_WIDTH: f64 = 160.0;
 const SLIVER_HEIGHT: f64 = 4.0;
 const COLLAPSED_WIDTH: f64 = 160.0;
@@ -158,6 +196,7 @@ impl NotchRuntime {
         if let Ok(mut hold) = self.hold.lock() {
             *hold = active;
         }
+        trace(&format!("hold -> {active}"));
         if window.set_focusable(active).is_ok() && active {
             let _ = window.set_focus();
         }
@@ -263,6 +302,11 @@ fn run(app: AppHandle) {
         return;
     };
 
+    if let Ok(dir) = app.path().app_data_dir() {
+        init_log(dir.join("notch.log"));
+    }
+    trace("notch thread started");
+
     let runtime = app.state::<NotchRuntime>();
     let started = Instant::now();
     let mut tracker = HoverTracker::new();
@@ -270,6 +314,7 @@ fn run(app: AppHandle) {
     let mut capture_hold = false;
     let mut tick: u32 = 0;
     let mut last_flash = false;
+    let mut last_fullscreen = false;
     let mut hide_at_ms: Option<u64> = None;
 
     hide_from_taskbar(&window);
@@ -306,7 +351,11 @@ fn run(app: AppHandle) {
         // full-monitor overlay. Poll for one before the hover machine can
         // collapse the notch out from under the capture.
         if tick % CAPTURE_POLL_EVERY == 0 {
-            capture_hold = capture_overlay_active(&window);
+            let next_capture = capture_overlay_active(&window);
+            if next_capture != capture_hold {
+                trace(&format!("capture overlay -> {next_capture}"));
+                capture_hold = next_capture;
+            }
         }
 
         // Something outside the notch — the shell, an installer, another
@@ -326,6 +375,7 @@ fn run(app: AppHandle) {
         if prefs.disabled {
             if visibility == Visibility::HiddenByHotkey {
                 if runtime.is_held() {
+                    trace("held: showing over hotkey switch, forced Expanded");
                     visibility = Visibility::Shown;
                     hide_at_ms = None;
                     tracker.force(NotchPhase::Expanded, now_ms);
@@ -336,12 +386,14 @@ fn run(app: AppHandle) {
                     publish(&window, &runtime, NotchPhase::Expanded);
                 }
             } else if !runtime.is_held() {
+                trace("hotkey off: hiding notch");
                 visibility = Visibility::HiddenByHotkey;
                 tracker.reset();
                 hide_at_ms = Some(now_ms + HIDE_FADE_MS);
                 publish(&window, &runtime, NotchPhase::Hidden);
             }
         } else if visibility == Visibility::HiddenByHotkey {
+            trace("hotkey on: showing sliver");
             visibility = Visibility::Shown;
             hide_at_ms = None;
             tracker.reset();
@@ -353,10 +405,18 @@ fn run(app: AppHandle) {
         if tick % SLOW_TICK_EVERY == 0 {
             // Refresh here too: this is the decision that can hide the notch,
             // so it must not use a capture state from before the overlay opened.
-            capture_hold = capture_overlay_active(&window);
+            let next_capture = capture_overlay_active(&window);
+            if next_capture != capture_hold {
+                trace(&format!("capture overlay -> {next_capture}"));
+                capture_hold = next_capture;
+            }
 
             if !capture_hold && !prefs.disabled {
                 let fullscreen = foreground_is_fullscreen(&window);
+                if fullscreen != last_fullscreen {
+                    last_fullscreen = fullscreen;
+                    trace(&format!("foreground fullscreen -> {fullscreen}"));
+                }
 
                 match visibility {
                     // Fullscreen lets go for three reasons: it ended, the
@@ -370,6 +430,7 @@ fn run(app: AppHandle) {
                         if runtime.is_held() {
                             // The card is waiting: straight back over the
                             // video, keyboard focus included.
+                            trace("held: showing over fullscreen, forced Expanded");
                             tracker.force(NotchPhase::Expanded, now_ms);
                             let _ = place(&window, NotchPhase::Expanded, false);
                             let _ = window.show();
@@ -386,6 +447,7 @@ fn run(app: AppHandle) {
                     Visibility::Shown
                         if fullscreen && prefs.hide_on_fullscreen && !runtime.is_held() =>
                     {
+                        trace("fullscreen: hiding notch");
                         visibility = Visibility::HiddenByFullscreen;
                         tracker.reset();
                         hide_at_ms = Some(now_ms + HIDE_FADE_MS);
@@ -409,6 +471,11 @@ fn run(app: AppHandle) {
                 // apps and the off-switch alike. The hold (the card being
                 // open) keeps it up; when the card closes, the blocks above
                 // restore whatever state was there before.
+                trace(&format!(
+                    "request {phase:?}: from {:?} current {:?}",
+                    visibility,
+                    tracker.phase()
+                ));
                 if phase == NotchPhase::Expanded
                     && matches!(
                         visibility,
@@ -476,6 +543,11 @@ fn run(app: AppHandle) {
             }
 
             if phase != runtime.phase() {
+                trace(&format!(
+                    "hover machine {:?} -> {phase:?} (inside={inside}, held={})",
+                    runtime.phase(),
+                    runtime.is_held()
+                ));
                 if let Err(err) = apply_phase(&window, phase, flashing) {
                     warn_place(&mut warned_place, &err);
                 }

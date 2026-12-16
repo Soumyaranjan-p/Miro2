@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useModel } from "../../app/model";
 import { CloseIcon, WaterIcon } from "../../ui/icons";
@@ -35,6 +35,10 @@ export function WaterPage() {
 
   const goal = water.goalMl;
 
+  /* Saving unmounts the focused field and switching pages can unmount this
+     one; neither fires blur, so release the typing hold explicitly. */
+  useEffect(() => () => setTyping(false, "water-unmount"), [setTyping]);
+
   const saveGoal = () => {
     const parsed = Number.parseFloat(goalDraft.replace(",", "."));
     if (Number.isNaN(parsed) || parsed < GOAL_MIN_L || parsed > GOAL_MAX_L) {
@@ -45,6 +49,7 @@ export function WaterPage() {
     setGoalError(false);
     setGoalDraft("");
     setEditing(false);
+    setTyping(false, "water-save");
   };
 
   if (goal === null || editing) {
@@ -80,8 +85,8 @@ export function WaterPage() {
               setGoalDraft(event.target.value);
               setGoalError(false);
             }}
-            onFocus={() => setTyping(true)}
-            onBlur={() => setTyping(false)}
+            onFocus={() => setTyping(true, "water-goal")}
+            onBlur={() => setTyping(false, "water-goal")}
             onSubmitValue={saveGoal}
           />
           <span className="water-unit-l font-mono text-[10px]">litres</span>

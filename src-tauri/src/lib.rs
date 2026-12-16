@@ -27,6 +27,7 @@ mod windows;
 /// the hotkey, the same action brings it back and opens it.
 fn toggle_notch_from_tray(app: &AppHandle) {
     let runtime = app.state::<app::notch::NotchRuntime>();
+    app::notch::trace("tray left click: notch toggle");
     if runtime.prefs().disabled {
         runtime.toggle_disabled();
         runtime.request(NotchPhase::Expanded);
@@ -120,6 +121,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             ipc::commands::notch_state,
             ipc::commands::notch_expand,
+            ipc::commands::notch_collapse,
             ipc::commands::notch_flash,
             ipc::commands::notch_shell_settled,
             ipc::commands::notch_prefs_set,
@@ -221,6 +223,7 @@ pub fn run() {
                     .on_shortcut(shortcut, |app, _shortcut, event| {
                         if event.state() == ShortcutState::Pressed {
                             let runtime = app.state::<app::notch::NotchRuntime>();
+                            app::notch::trace("hotkey ctrl+alt+shift+n pressed");
                             let disabled = runtime.toggle_disabled();
                             eprintln!(
                                 "[hotkey] notch {} (ctrl+alt+shift+n)",

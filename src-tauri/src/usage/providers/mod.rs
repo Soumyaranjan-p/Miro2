@@ -4,10 +4,14 @@
 
 pub mod claude;
 pub mod codex;
+pub mod cursor;
 pub mod devin;
+pub mod gemini_cli;
+pub mod github_copilot;
 pub mod opencode;
 pub mod zcode;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -29,14 +33,120 @@ pub struct AdapterOutput {
     /// Same length as `windows`: the highest past-window total, used as the
     /// default limit when the user has not set an override.
     pub past_maxima: Vec<Option<u64>>,
-    /// Deduped `(timestamp_ms, tokens)` entries when the provider has
-    /// them (Claude only). The Day Sheet sums these per sheet day; other
-    /// providers have no per-event timestamps, so theirs stays empty.
-    pub day_entries: Vec<(i64, TokenCounts)>,
 }
 
-/// One message's token counters, kept split so the Day Sheet log can
-/// store the four kinds separately instead of only their sum.
+/// One agent's token usage for one sheet day, in the shape every token
+/// adapter returns. `agent` is the display name ("Claude Code"), `model`
+/// the model the session reported, `date` the sheet day (`YYYY-MM-DD`).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenEntry {
+    pub user: String,
+    pub agent: String,
+    pub model: String,
+    pub date: String,
+    pub input: u64,
+    pub output: u64,
+    pub cached: u64,
+    pub total: u64,
+}
+
+/// What a token adapter reads against: the sheet-day cutoff places each
+/// session on the right day, and `user` names the local account.
+pub struct TokenContext {
+    pub now_ms: i64,
+    pub cutoff_hour: u32,
+    pub user: String,
+}
+
+impl TokenContext {
+    pub fn date_for(&self, at_ms: i64) -> String {
+        crate::state::daysheet::sheet_day_key_local(at_ms, self.cutoff_hour)
+    }
+}
+
+/// An adapter that cannot expose token data says so instead of returning
+/// zero, so the Day Sheet can show "Not available" for that agent.
+#[derive(Clone, Debug, Default)]
+pub enum TokenData {
+    Available(Vec<TokenEntry>),
+    #[default]
+    NotAvailable,
+}
+
+/// Folds raw per-message usage into one line per (agent, model, date), the
+/// shared output shape of every token adapter.
+pub struct TokenAccumulator {
+    lines: BTreeMap<(String, String, String), TokenEntry>,
+}
+
+impl TokenAccumulator {
+    pub fn new() -> Self {
+        Self {
+            lines: BTreeMap::new(),
+        }
+    }
+
+    /// Add one turn. `total` is the source's own total when it publishes
+    /// one; otherwise the parts are summed. A turn with no tokens is
+    /// skipped, so an empty session never becomes a zero line.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add(
+        &mut self,
+        ctx: &TokenContext,
+        agent: &str,
+        model: &str,
+        at_ms: i64,
+        input: u64,
+        output: u64,
+        cached: u64,
+        total: Option<u64>,
+    ) {
+        let total = total.unwrap_or(input.saturating_add(output).saturating_add(cached));
+        if total == 0 {
+            return;
+        }
+        let date = ctx.date_for(at_ms);
+        if date.is_empty() {
+            return;
+        }
+        let key = (date.clone(), agent.to_string(), model.to_string());
+        let line = self.lines.entry(key).or_insert_with(|| TokenEntry {
+            user: ctx.user.clone(),
+            agent: agent.to_string(),
+            model: model.to_string(),
+            date,
+            input: 0,
+            output: 0,
+            cached: 0,
+            total: 0,
+        });
+        line.input = line.input.saturating_add(input);
+        line.output = line.output.saturating_add(output);
+        line.cached = line.cached.saturating_add(cached);
+        line.total = line.total.saturating_add(total);
+    }
+
+    pub fn finish(self) -> Vec<TokenEntry> {
+        self.lines.into_values().collect()
+    }
+}
+
+/// The local account name, used as the `user` field on every local log.
+/// Falls back to "local" when the environment does not name one.
+pub fn local_user() -> String {
+    for key in ["USERNAME", "USER", "LOGNAME"] {
+        if let Ok(value) = std::env::var(key) {
+            let value = value.trim();
+            if !value.is_empty() {
+                return value.to_string();
+            }
+        }
+    }
+    String::from("local")
+}
+
+/// One message's token counters, kept split so gauge windows can sum parts.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TokenCounts {
     pub input: u64,
@@ -56,18 +166,38 @@ impl TokenCounts {
 
 pub trait Provider: Send + Sync {
     fn id(&self) -> &'static str;
+    /// Display name shown in the Day Sheet and Usage surfaces.
+    fn agent_name(&self) -> &'static str {
+        self.id()
+    }
     /// Whether the tool's local data exists on this machine.
     fn detect(&self) -> bool;
     /// Read the usage windows. Must be cheap enough for a 60s cadence and
     /// must never panic on odd files — bad lines are skipped, not fatal.
     fn read(&self) -> AdapterOutput;
+    /// Read token usage in the shared record shape. The default says the
+    /// agent does not expose token data: the Day Sheet shows "Not available"
+    /// for it instead of zero. A new agent only has to override this (and
+    /// `tokens_in` for fixture tests) in its own adapter file.
+    fn tokens(&self, ctx: &TokenContext) -> TokenData {
+        match home_dir() {
+            Some(home) => self.tokens_in(&home, ctx),
+            None => TokenData::NotAvailable,
+        }
+    }
+    fn tokens_in(&self, _home: &Path, _ctx: &TokenContext) -> TokenData {
+        TokenData::NotAvailable
+    }
 }
 
 pub fn all() -> Vec<Box<dyn Provider>> {
     vec![
         Box::new(claude::Claude),
         Box::new(codex::Codex),
+        Box::new(cursor::Cursor),
         Box::new(devin::Devin),
+        Box::new(gemini_cli::GeminiCli),
+        Box::new(github_copilot::GithubCopilot),
         Box::new(opencode::Opencode),
         Box::new(zcode::Zcode),
     ]
@@ -79,9 +209,14 @@ pub fn home_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Recursively collect *.jsonl files under `root`, skipping anything older
-/// than `max_age` so huge histories stay cheap to walk.
-pub fn collect_jsonl(root: &Path, max_age: Duration, out: &mut Vec<PathBuf>) {
+/// Recursively collect files with one of `extensions` under `root`,
+/// skipping anything older than `max_age` so large histories stay cheap.
+pub fn collect_with_ext(
+    root: &Path,
+    extensions: &[&str],
+    max_age: Duration,
+    out: &mut Vec<PathBuf>,
+) {
     let Ok(entries) = std::fs::read_dir(root) else {
         return;
     };
@@ -89,8 +224,12 @@ pub fn collect_jsonl(root: &Path, max_age: Duration, out: &mut Vec<PathBuf>) {
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            collect_jsonl(&path, max_age, out);
-        } else if path.extension().is_some_and(|ext| ext == "jsonl") {
+            collect_with_ext(&path, extensions, max_age, out);
+        } else if path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| extensions.contains(&ext))
+        {
             let fresh = entry
                 .metadata()
                 .and_then(|meta| meta.modified())
@@ -102,6 +241,12 @@ pub fn collect_jsonl(root: &Path, max_age: Duration, out: &mut Vec<PathBuf>) {
             }
         }
     }
+}
+
+/// Recursively collect *.jsonl files under `root`, skipping anything older
+/// than `max_age` so huge histories stay cheap to walk.
+pub fn collect_jsonl(root: &Path, max_age: Duration, out: &mut Vec<PathBuf>) {
+    collect_with_ext(root, &["jsonl"], max_age, out);
 }
 
 /// Parse a JSON value as an epoch-milliseconds timestamp. Handles RFC 3339
@@ -218,6 +363,11 @@ pub fn calendar_windows(entries: &[(i64, u64)]) -> (Vec<WindowSample>, Vec<Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::claude::Claude;
+    use super::codex::Codex;
+    use super::cursor::Cursor;
+    use super::gemini_cli::GeminiCli;
+    use super::github_copilot::GithubCopilot;
 
     #[test]
     fn parses_rfc3339_numbers_and_strings() {
@@ -231,5 +381,124 @@ mod tests {
 
         let millis = serde_json::Value::Number(1_795_780_800_123i64.into());
         assert_eq!(timestamp_to_ms(&millis), Some(1_795_780_800_123));
+    }
+
+    /// Every adapter returns the same record shape. Fixture logs for two
+    /// different agents (Claude Code, Codex) plus Gemini CLI are written to
+    /// a temporary home; Cursor and Copilot say NotAvailable instead of zero.
+    #[test]
+    fn adapters_return_the_same_token_record_shape_for_two_agents() {
+        let root = std::env::temp_dir().join(format!(
+            "miro-token-adapters-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+
+        let claude_dir = root.join(".claude").join("projects").join("demo");
+        std::fs::create_dir_all(&claude_dir).expect("claude dir");
+        std::fs::write(
+            claude_dir.join("session.jsonl"),
+            concat!(
+                r#"{"type":"assistant","requestId":"r1","timestamp":"2026-11-27T12:00:00Z","message":{"id":"m1","model":"claude-sonnet-4-5","usage":{"input_tokens":100,"output_tokens":40,"cache_creation_input_tokens":10,"cache_read_input_tokens":50}}}"#,
+                "\n",
+                r#"{"type":"assistant","requestId":"r2","timestamp":"2026-11-27T12:05:00Z","message":{"id":"m2","model":"claude-sonnet-4-5","usage":{"input_tokens":20,"output_tokens":10,"cache_creation_input_tokens":0,"cache_read_input_tokens":30}}}"#,
+                "\n"
+            ),
+        )
+        .expect("claude fixture");
+
+        let codex_dir = root
+            .join(".codex")
+            .join("sessions")
+            .join("2026")
+            .join("11")
+            .join("27");
+        std::fs::create_dir_all(&codex_dir).expect("codex dir");
+        std::fs::write(
+            codex_dir.join("rollout-test.jsonl"),
+            concat!(
+                r#"{"timestamp":"2026-11-27T13:00:00Z","type":"turn_context","payload":{"model":"gpt-5-codex"}}"#,
+                "\n",
+                r#"{"timestamp":"2026-11-27T13:00:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":200,"cached_input_tokens":50,"output_tokens":80,"total_tokens":280}}}}"#,
+                "\n"
+            ),
+        )
+        .expect("codex fixture");
+
+        let gemini_dir = root
+            .join(".gemini")
+            .join("tmp")
+            .join("proj")
+            .join("chats");
+        std::fs::create_dir_all(&gemini_dir).expect("gemini dir");
+        std::fs::write(
+            gemini_dir.join("session-1.jsonl"),
+            concat!(
+                r#"{"sessionId":"s1","projectHash":"proj","startTime":"2026-11-27T14:00:00Z","kind":"main"}"#,
+                "\n",
+                r#"{"id":"g1","timestamp":"2026-11-27T14:00:10Z","type":"gemini","model":"gemini-2.5-pro","tokens":{"input":300,"output":60,"cached":40,"total":400}}"#,
+                "\n"
+            ),
+        )
+        .expect("gemini fixture");
+
+        let ctx = TokenContext {
+            now_ms: 1_795_780_800_000,
+            cutoff_hour: 0,
+            user: String::from("tester"),
+        };
+
+        let TokenData::Available(claude) = Claude.tokens_in(&root, &ctx) else {
+            panic!("claude tokens expected");
+        };
+        assert_eq!(claude.len(), 1);
+        let line = &claude[0];
+        assert_eq!(line.user, "tester");
+        assert_eq!(line.agent, "Claude Code");
+        assert_eq!(line.model, "claude-sonnet-4-5");
+        assert_eq!(line.input, 120);
+        assert_eq!(line.output, 50);
+        assert_eq!(line.cached, 90);
+        assert_eq!(line.total, 260);
+        assert_eq!(line.date, ctx.date_for(1_795_780_800_000));
+
+        let TokenData::Available(codex) = Codex.tokens_in(&root, &ctx) else {
+            panic!("codex tokens expected");
+        };
+        assert_eq!(codex.len(), 1);
+        let line = &codex[0];
+        assert_eq!(line.user, "tester");
+        assert_eq!(line.agent, "Codex");
+        assert_eq!(line.model, "gpt-5-codex");
+        assert_eq!(line.input, 200);
+        assert_eq!(line.output, 80);
+        assert_eq!(line.cached, 50);
+        assert_eq!(line.total, 280);
+
+        let TokenData::Available(gemini) = GeminiCli.tokens_in(&root, &ctx) else {
+            panic!("gemini tokens expected");
+        };
+        assert_eq!(gemini.len(), 1);
+        let line = &gemini[0];
+        assert_eq!(line.agent, "Gemini CLI");
+        assert_eq!(line.model, "gemini-2.5-pro");
+        assert_eq!(line.input, 300);
+        assert_eq!(line.output, 60);
+        assert_eq!(line.cached, 40);
+        assert_eq!(line.total, 400);
+
+        // Agents that expose no token data say so, never zero.
+        let empty = root.join("empty-home");
+        std::fs::create_dir_all(&empty).expect("empty home");
+        assert!(matches!(
+            Cursor.tokens_in(&empty, &ctx),
+            TokenData::NotAvailable
+        ));
+        assert!(matches!(
+            GithubCopilot.tokens_in(&empty, &ctx),
+            TokenData::NotAvailable
+        ));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

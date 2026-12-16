@@ -203,12 +203,30 @@ export interface DaySheetSettings {
   showTime: string;
 }
 
-/** Claude tokens for one day, split by kind. */
-export interface ClaudeTokens {
+/** One agent's token line for one day, in the shared adapter shape. */
+export interface TokenEntry {
+  user: string;
+  /** Display name, e.g. "Claude Code" or "Codex". */
+  agent: string;
+  /** Model the sessions reported. */
+  model: string;
+  /** Sheet day, YYYY-MM-DD. */
+  date: string;
   input: number;
   output: number;
-  cacheCreation: number;
-  cacheRead: number;
+  cached: number;
+  total: number;
+}
+
+/** One agent and model line on the Day Sheet card. */
+export interface DaySheetTokenLine {
+  user: string;
+  agent: string;
+  model: string;
+  input: number;
+  output: number;
+  cached: number;
+  total: number;
 }
 
 /** Per-metric 7-day averages; null hides that metric's comparison. */
@@ -217,7 +235,8 @@ export interface DaySheetAverages {
   focusRounds: number | null;
   waterMl: number | null;
   tasksDone: number | null;
-  claudeTokens: number | null;
+  /** Combined daily total across agents. */
+  tokenTotal: number | null;
   tracksPlayed: number | null;
 }
 
@@ -230,9 +249,12 @@ export interface DaySheetCard {
   waterMl: number | null;
   tasksDone: number | null;
   tasksTotal: number | null;
-  claudeTokens: ClaudeTokens | null;
-  /** All four kinds summed: the card's single Claude figure. */
-  claudeTotal: number | null;
+  /** One line per agent and model that reported tokens, largest first. */
+  tokens: DaySheetTokenLine[];
+  /** Combined daily total across every agent; null when none reported. */
+  tokenTotal: number | null;
+  /** Detected agents that do not expose token data. */
+  tokensUnavailable: string[];
   tracksPlayed: number | null;
   averages: DaySheetAverages;
   consistencyActive: number;

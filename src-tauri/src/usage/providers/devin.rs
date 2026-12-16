@@ -25,6 +25,10 @@ impl Provider for Devin {
         "devin"
     }
 
+    fn agent_name(&self) -> &'static str {
+        "Devin"
+    }
+
     fn detect(&self) -> bool {
         candidates().iter().any(|path| path.is_file())
     }
@@ -78,7 +82,6 @@ impl Provider for Devin {
         AdapterOutput {
             windows,
             past_maxima,
-            day_entries: Vec::new(),
         }
     }
 }

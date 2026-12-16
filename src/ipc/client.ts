@@ -239,9 +239,15 @@ export async function controlMedia(
 }
 
 /** Click-to-expand: the machine jumps to expanded and hover flow resumes. */
-export async function notchExpand(): Promise<void> {
+export async function notchExpand(source = "unknown"): Promise<void> {
   if (!isTauri) return;
-  await invoke("notch_expand");
+  await invoke("notch_expand", { source });
+}
+
+/** Dismiss-to-idle: after a card closes, sink back to the resting sliver. */
+export async function notchCollapse(source = "unknown"): Promise<void> {
+  if (!isTauri) return;
+  await invoke("notch_collapse", { source });
 }
 
 /**
@@ -283,10 +289,13 @@ export async function notchPrefsGet(): Promise<NotchPrefs | null> {
  * expanded phase against the mouse leaving and lets the window take the
  * keyboard; on blur it releases both. `notch_typing` on the Rust side.
  */
-export async function notchTyping(active: boolean): Promise<void> {
+export async function notchTyping(
+  active: boolean,
+  source = "unknown",
+): Promise<void> {
   if (!isTauri) return;
   try {
-    await invoke("notch_typing", { active });
+    await invoke("notch_typing", { active, source });
   } catch (error) {
     if (import.meta.env.DEV) {
       console.warn("[miro] notch_typing failed", error);

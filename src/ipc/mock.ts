@@ -1,7 +1,6 @@
 import type {
   AppSnapshot,
   BluetoothState,
-  ClaudeTokens,
   DaySheetCard,
   DaySheetSettings,
   DaySheetState,
@@ -328,12 +327,21 @@ export function createMockSnapshot(): AppSnapshot {
   };
 }
 
-function splitTokens(total: number): ClaudeTokens {
+function tokenLine(
+  agent: string,
+  model: string,
+  total: number,
+) {
+  const input = Math.round(total * 0.4);
+  const cached = Math.round(total * 0.4);
   return {
-    input: Math.round(total * 0.4),
-    output: Math.round(total * 0.2),
-    cacheCreation: Math.round(total * 0.1),
-    cacheRead: Math.round(total * 0.3),
+    user: "you",
+    agent,
+    model,
+    input,
+    output: total - input - cached,
+    cached,
+    total,
   };
 }
 
@@ -377,7 +385,7 @@ export function mockDaySheetState(
   const focusRounds = [4, 2, 4, 5, 0, 3, 4, 2];
   const waterMl: Array<number | null> = [1400, 2000, 0, 1500, 900, null, 1800, 1200];
   const tasksDone = [3, 2, 3, 4, 0, 1, 3, 2];
-  const claudeTotals = [980_000, 640_000, 1_100_000, 1_450_000, 0, 420_000, 860_000, 720_000];
+  const tokenTotals = [980_000, 640_000, 1_100_000, 1_450_000, 0, 420_000, 860_000, 720_000];
   const tracks = [13, 9, 12, 17, 0, 11, 14, 8];
 
   const card: DaySheetCard = {
@@ -388,15 +396,19 @@ export function mockDaySheetState(
     waterMl: 1_400,
     tasksDone: 3,
     tasksTotal: 8,
-    claudeTokens: splitTokens(1_240_000),
-    claudeTotal: 1_240_000,
+    tokens: [
+      tokenLine("Claude Code", "claude-sonnet-4-5", 820_000),
+      tokenLine("Codex", "gpt-5-codex", 420_000),
+    ],
+    tokenTotal: 1_240_000,
+    tokensUnavailable: ["Cursor"],
     tracksPlayed: 12,
     averages: {
       focusMs: averageOf(focusMinutes.map((minutes) => minutes * 60_000)),
       focusRounds: averageOf(focusRounds),
       waterMl: averageOf(waterMl),
       tasksDone: averageOf(tasksDone),
-      claudeTokens: averageOf(claudeTotals),
+      tokenTotal: averageOf(tokenTotals),
       tracksPlayed: averageOf(tracks),
     },
     consistencyActive: 6,

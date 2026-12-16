@@ -30,6 +30,10 @@ impl Provider for Opencode {
         "opencode"
     }
 
+    fn agent_name(&self) -> &'static str {
+        "OpenCode"
+    }
+
     fn detect(&self) -> bool {
         db_path().is_some_and(|path| path.is_file())
     }
@@ -39,18 +43,13 @@ impl Provider for Opencode {
             return AdapterOutput::default();
         };
         let Some(entries) = read_entries(&path) else {
-            return AdapterOutput {
-                windows: Vec::new(),
-                past_maxima: Vec::new(),
-                day_entries: Vec::new(),
-            };
+            return AdapterOutput::default();
         };
 
         let (windows, past_maxima) = calendar_windows(&entries);
         AdapterOutput {
             windows,
             past_maxima,
-            day_entries: Vec::new(),
         }
     }
 }

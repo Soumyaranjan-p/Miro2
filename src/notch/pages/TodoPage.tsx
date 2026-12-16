@@ -56,14 +56,14 @@ export function TodoPage() {
     const clean = editDraft.trim();
     if (clean) renameTodo(editingId, clean);
     setEditingId(null);
-    setTyping(false);
+    setTyping(false, "todo-edit");
     editRef.current?.blur();
   };
 
   const onEditKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Escape") {
       setEditingId(null);
-      setTyping(false);
+      setTyping(false, "todo-edit");
     }
   };
 
@@ -74,7 +74,7 @@ export function TodoPage() {
 
   useEffect(
     () => () => {
-      setTyping(false);
+      setTyping(false, "todo-unmount");
     },
     [setTyping],
   );
@@ -90,8 +90,8 @@ export function TodoPage() {
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onSubmitValue={submit}
-          onFocus={() => setTyping(true)}
-          onBlur={() => setTyping(false)}
+          onFocus={() => setTyping(true, "todo-add")}
+          onBlur={() => setTyping(false, "todo-add")}
         />
         <button
           type="button"
@@ -141,7 +141,7 @@ export function TodoPage() {
                     onSubmitValue={commitEdit}
                     onKeyDown={onEditKey}
                     onBlur={commitEdit}
-                    onFocus={() => setTyping(true)}
+                    onFocus={() => setTyping(true, "todo-edit")}
                   />
                 ) : (
                   <span

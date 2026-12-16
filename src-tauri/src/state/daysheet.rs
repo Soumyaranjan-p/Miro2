@@ -5,11 +5,12 @@
 //! next to `state.json`, written with the same write-then-rename guard.
 //!
 //! Format history: v1 stored Claude tokens as one total; v2 split them by
-//! kind; v3 added the per-day `tasksTotal` snapshot. A format change
+//! kind; v3 added the per-day `tasksTotal` snapshot; v4 replaced the Claude
+//! only token block with agent-agnostic token lines (user, agent, model,
+//! input, output, cached, total) from the usage adapters. A format change
 //! always migrates existing records (see `load_file`): the original file
 //! is backed up first and records are never reset.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -18,7 +19,7 @@ use chrono::{DateTime, Local, NaiveDate, TimeZone, Timelike};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
-pub const FORMAT_VERSION: u32 = 3;
+pub const FORMAT_VERSION: u32 = 4;
 /// Days of history kept; older records are pruned on save.
 pub const RETAIN_DAYS: i64 = 90;
 const DEFAULT_CUTOFF_HOUR: u32 = 4;
@@ -56,46 +57,19 @@ impl Default for DaySheetSettings {
     }
 }
 
-/// One day's Claude tokens, split by kind. The card's single figure is
-/// the sum of the four (see the Step 3 totals helper); the split is kept
-/// so the breakdown stays available without re-reading transcripts,
-/// which are deleted on a rolling basis.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// One agent's token usage on one sheet day, keyed by user, agent and
+/// model. The shape matches `TokenEntry` from the usage adapters, so a new
+/// agent needs no change here.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct ClaudeTokens {
+pub struct TokenRecord {
+    pub user: String,
+    pub agent: String,
+    pub model: String,
     pub input: u64,
     pub output: u64,
-    pub cache_creation: u64,
-    pub cache_read: u64,
-}
-
-impl ClaudeTokens {
-    pub fn total(&self) -> u64 {
-        self.input
-            .saturating_add(self.output)
-            .saturating_add(self.cache_creation)
-            .saturating_add(self.cache_read)
-    }
-
-    pub fn added(&self, other: &ClaudeTokens) -> ClaudeTokens {
-        ClaudeTokens {
-            input: self.input.saturating_add(other.input),
-            output: self.output.saturating_add(other.output),
-            cache_creation: self.cache_creation.saturating_add(other.cache_creation),
-            cache_read: self.cache_read.saturating_add(other.cache_read),
-        }
-    }
-
-    /// Per-kind maximum: a deleted transcript file mid-day can shrink a
-    /// recomputed sum, and the saved day must never shrink with it.
-    pub fn raised_to(&self, other: &ClaudeTokens) -> ClaudeTokens {
-        ClaudeTokens {
-            input: self.input.max(other.input),
-            output: self.output.max(other.output),
-            cache_creation: self.cache_creation.max(other.cache_creation),
-            cache_read: self.cache_read.max(other.cache_read),
-        }
-    }
+    pub cached: u64,
+    pub total: u64,
 }
 
 /// One sheet day. `None` means not observed, which is different from zero:
@@ -112,12 +86,11 @@ pub struct DayRecord {
     /// List size when the day's card was computed (v3). `None` until a
     /// card snapshots it; days from before v3 stay unknown, never guessed.
     pub tasks_total: Option<u32>,
-    /// `None` until at least one Claude entry falls on this sheet day.
-    pub claude_tokens: Option<ClaudeTokens>,
     pub tracks_played: Option<u32>,
-    /// Past days freeze once their total is taken from the Claude logs;
-    /// transcript files can be deleted later and must not rewrite history.
-    pub claude_frozen: bool,
+    /// Token lines for this sheet day, one per (user, agent, model).
+    /// Empty until an adapter reports usage for the day.
+    #[serde(default)]
+    pub tokens: Vec<TokenRecord>,
 }
 
 impl DayRecord {
@@ -263,37 +236,45 @@ pub fn apply_track_play(file: &mut DaySheetFile, day: &str) {
     *record.tracks_played.get_or_insert(0) += 1;
 }
 
-/// Fold one Claude poll into the log. `sums` maps sheet day to the direct
-/// per-kind token sums over the deduped transcript entries. Past days
-/// freeze after their first final sum; the current day takes the highest
-/// sum seen per kind, so a deleted transcript file mid-day cannot shrink
-/// it. A day becomes known only when an entry falls on it: an empty poll
-/// (provider missing or disabled, or no entries anywhere) changes
-/// nothing, and a poll whose entries all fall on past days leaves today
-/// unknown rather than writing a zero.
-pub fn apply_claude_totals(
+/// Fold one poll of adapter token lines into the log. Each line is keyed
+/// by (user, agent, model) inside its sheet day, so several agents in one
+/// day each keep their own line. On a past day an existing line is frozen
+/// once written: deleted logs cannot rewrite history, but a different
+/// agent or model seen for that day still gets its own line. The current
+/// day keeps the highest value per counter, so a shrinking log cannot pull
+/// it down. An empty poll changes nothing, and an agent with no data never
+/// writes a zero line.
+pub fn apply_token_entries(
     file: &mut DaySheetFile,
     current_day: &str,
-    sums: &BTreeMap<String, ClaudeTokens>,
-    entries_present: bool,
+    entries: &[crate::usage::providers::TokenEntry],
 ) {
-    if !entries_present {
-        return;
-    }
-    for (day, total) in sums {
-        if day.as_str() > current_day {
+    for entry in entries {
+        if entry.date.is_empty() || entry.date.as_str() > current_day || entry.total == 0 {
             continue;
         }
-        let record = record_mut(file, day, false);
-        if record.claude_frozen {
-            continue;
-        }
-        record.claude_tokens = Some(match record.claude_tokens {
-            Some(known) => known.raised_to(total),
-            None => *total,
+        let record = record_mut(file, &entry.date, false);
+        let existing = record.tokens.iter_mut().find(|line| {
+            line.user == entry.user && line.agent == entry.agent && line.model == entry.model
         });
-        if day.as_str() < current_day {
-            record.claude_frozen = true;
+        match existing {
+            // Past day: the line is already final.
+            Some(_) if entry.date.as_str() < current_day => {}
+            Some(line) => {
+                line.input = line.input.max(entry.input);
+                line.output = line.output.max(entry.output);
+                line.cached = line.cached.max(entry.cached);
+                line.total = line.total.max(entry.total);
+            }
+            None => record.tokens.push(TokenRecord {
+                user: entry.user.clone(),
+                agent: entry.agent.clone(),
+                model: entry.model.clone(),
+                input: entry.input,
+                output: entry.output,
+                cached: entry.cached,
+                total: entry.total,
+            }),
         }
     }
 }
@@ -361,7 +342,7 @@ fn migrate_v1_to_v2(mut value: serde_json::Value) -> serde_json::Value {
 /// v2 to v3: add `tasksTotal` as unknown. Past totals were never
 /// snapshotted, and inventing one now would fabricate data.
 fn migrate_v2_to_v3(mut value: serde_json::Value) -> serde_json::Value {
-    value["version"] = serde_json::json!(FORMAT_VERSION);
+    value["version"] = serde_json::json!(3);
     if let Some(days) = value
         .get_mut("days")
         .and_then(serde_json::Value::as_array_mut)
@@ -375,12 +356,58 @@ fn migrate_v2_to_v3(mut value: serde_json::Value) -> serde_json::Value {
     value
 }
 
+/// v3 to v4: the Claude-only `claudeTokens` split becomes one agent line in
+/// the generic `tokens` list. The old log never recorded a model, so the
+/// line says "Not recorded" instead of guessing one; cache creation and
+/// cache read are both cached tokens.
+fn migrate_v3_to_v4(mut value: serde_json::Value) -> serde_json::Value {
+    value["version"] = serde_json::json!(4);
+    let user = crate::usage::providers::local_user();
+    if let Some(days) = value
+        .get_mut("days")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for day in days {
+            let Some(object) = day.as_object_mut() else {
+                continue;
+            };
+            let old = object.remove("claudeTokens");
+            object.remove("claudeFrozen");
+            if object.contains_key("tokens") {
+                continue;
+            }
+            let Some(old) = old.and_then(|value| value.as_object().cloned()) else {
+                continue;
+            };
+            let number = |name: &str| old.get(name).and_then(serde_json::Value::as_u64).unwrap_or(0);
+            let input = number("input");
+            let output = number("output");
+            let cached = number("cacheCreation").saturating_add(number("cacheRead"));
+            let total = input.saturating_add(output).saturating_add(cached);
+            object.insert(
+                String::from("tokens"),
+                serde_json::json!([{
+                    "user": user,
+                    "agent": "Claude Code",
+                    "model": "Not recorded",
+                    "input": input,
+                    "output": output,
+                    "cached": cached,
+                    "total": total,
+                }]),
+            );
+        }
+    }
+    value
+}
+
 fn migrate_to_current(mut value: serde_json::Value, from: u32) -> serde_json::Value {
     let mut version = from;
     while version < FORMAT_VERSION {
         value = match version {
             1 => migrate_v1_to_v2(value),
             2 => migrate_v2_to_v3(value),
+            3 => migrate_v3_to_v4(value),
             _ => break,
         };
         version += 1;
@@ -443,16 +470,20 @@ pub fn save_file(path: &std::path::Path, file: &DaySheetFile) -> Result<(), Stri
 /// then save the clone outside it.
 pub struct DaySheetRuntime {
     pub inner: Mutex<DaySheetFile>,
+    /// Detected agent names that do not expose token data, refreshed by
+    /// the usage poll. The card shows "Not available" for each of them.
+    unavailable: Mutex<Vec<String>>,
 }
 
 impl DaySheetRuntime {
     pub fn new(file: DaySheetFile) -> Self {
         Self {
             inner: Mutex::new(file),
+            unavailable: Mutex::new(Vec::new()),
         }
     }
 
-    fn cutoff_hour(&self) -> u32 {
+    pub fn cutoff_hour(&self) -> u32 {
         self.inner
             .lock()
             .expect("day sheet mutex")
@@ -514,20 +545,35 @@ impl DaySheetRuntime {
         });
     }
 
-    /// One Claude poll: direct per-day sums over deduped transcript
-    /// entries `(timestamp_ms, tokens)`, bucketed by the sheet cutoff.
-    pub fn ingest_claude(&self, app: &AppHandle, entries: &[(i64, ClaudeTokens)], now_ms: i64) {
-        let cutoff = self.cutoff_hour();
-        let mut sums: BTreeMap<String, ClaudeTokens> = BTreeMap::new();
-        for (at_ms, tokens) in entries {
-            let day = sheet_day_key_local(*at_ms, cutoff);
-            let entry = sums.entry(day).or_default();
-            *entry = entry.added(tokens);
+    /// One usage poll: every adapter's token lines in the shared record
+    /// shape, folded into the log. The date is already on each entry.
+    pub fn ingest_tokens(
+        &self,
+        app: &AppHandle,
+        entries: &[crate::usage::providers::TokenEntry],
+        now_ms: i64,
+    ) {
+        if entries.is_empty() {
+            return;
         }
-        let present = !entries.is_empty();
         self.update(app, now_ms, |file, today| {
-            apply_claude_totals(file, today, &sums, present);
+            apply_token_entries(file, today, entries);
         });
+    }
+
+    /// Remember which detected agents reported no token data. Setting the
+    /// same list again is a no-op, so the 30s card signature stays stable.
+    pub fn set_unavailable_agents(&self, agents: Vec<String>) {
+        if let Ok(mut current) = self.unavailable.lock() {
+            *current = agents;
+        }
+    }
+
+    fn unavailable_agents(&self) -> Vec<String> {
+        self.unavailable
+            .lock()
+            .map(|agents| agents.clone())
+            .unwrap_or_default()
     }
 
     pub fn last_track(&self) -> (Option<String>, bool) {
@@ -559,14 +605,27 @@ pub struct DaySheetAverages {
     pub focus_rounds: Option<f64>,
     pub water_ml: Option<f64>,
     pub tasks_done: Option<f64>,
-    /// Daily Claude totals (sum of the four kinds), not split averages.
-    pub claude_tokens: Option<f64>,
+    /// Combined daily token total across all agents.
+    pub token_total: Option<f64>,
     pub tracks_played: Option<f64>,
 }
 
-/// Everything the end-of-day card renders for one sheet day. The single
-/// Claude figure is `claude_total` (all four kinds summed, matching the
-/// Usage page); the split rides along for a possible detail line.
+/// One agent and model line on the card, labeled with both names.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DaySheetTokenLine {
+    pub user: String,
+    pub agent: String,
+    pub model: String,
+    pub input: u64,
+    pub output: u64,
+    pub cached: u64,
+    pub total: u64,
+}
+
+/// Everything the end-of-day card renders for one sheet day. Token usage
+/// lists each agent (and model) separately, with a combined daily total;
+/// agents that expose no token data ride along as `tokens_unavailable`.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DaySheetCard {
@@ -578,8 +637,12 @@ pub struct DaySheetCard {
     pub water_ml: Option<u32>,
     pub tasks_done: Option<u32>,
     pub tasks_total: Option<u32>,
-    pub claude_tokens: Option<ClaudeTokens>,
-    pub claude_total: Option<u64>,
+    /// One line per (user, agent, model) that reported tokens, largest first.
+    pub tokens: Vec<DaySheetTokenLine>,
+    /// Combined daily total across every agent; None when none reported.
+    pub token_total: Option<u64>,
+    /// Detected agents that do not expose token data, by display name.
+    pub tokens_unavailable: Vec<String>,
     pub tracks_played: Option<u32>,
     pub averages: DaySheetAverages,
     pub consistency_active: u32,
@@ -712,10 +775,35 @@ pub fn build_card(
     target: &str,
     current_day: &str,
     tasks_total_now: Option<u32>,
+    tokens_unavailable: &[String],
 ) -> DaySheetCard {
     let bare = DayRecord::bare(target);
     let record = file.days.iter().find(|r| r.date == target).unwrap_or(&bare);
     let (consistency_active, consistency_total, consistency_days) = consistency(file, target);
+    let mut tokens: Vec<DaySheetTokenLine> = record
+        .tokens
+        .iter()
+        .map(|line| DaySheetTokenLine {
+            user: line.user.clone(),
+            agent: line.agent.clone(),
+            model: line.model.clone(),
+            input: line.input,
+            output: line.output,
+            cached: line.cached,
+            total: line.total,
+        })
+        .collect();
+    tokens.sort_by(|a, b| {
+        b.total
+            .cmp(&a.total)
+            .then_with(|| a.agent.cmp(&b.agent))
+            .then_with(|| a.model.cmp(&b.model))
+    });
+    let token_total = if tokens.is_empty() {
+        None
+    } else {
+        Some(tokens.iter().map(|line| line.total).sum())
+    };
     DaySheetCard {
         date: target.to_string(),
         is_current_day: target == current_day,
@@ -724,16 +812,19 @@ pub fn build_card(
         water_ml: record.water_ml,
         tasks_done: record.tasks_done,
         tasks_total: record.tasks_total.or(tasks_total_now),
-        claude_tokens: record.claude_tokens,
-        claude_total: record.claude_tokens.map(|tokens| tokens.total()),
+        tokens,
+        token_total,
+        tokens_unavailable: tokens_unavailable.to_vec(),
         tracks_played: record.tracks_played,
         averages: DaySheetAverages {
             focus_ms: average_prev(file, target, |r| r.focus_ms.map(|v| v as f64)),
             focus_rounds: average_prev(file, target, |r| r.focus_rounds.map(|v| v as f64)),
             water_ml: average_prev(file, target, |r| r.water_ml.map(|v| v as f64)),
             tasks_done: average_prev(file, target, |r| r.tasks_done.map(|v| v as f64)),
-            claude_tokens: average_prev(file, target, |r| {
-                r.claude_tokens.map(|tokens| tokens.total() as f64)
+            token_total: average_prev(file, target, |r| {
+                (!r.tokens.is_empty()).then(|| {
+                    r.tokens.iter().map(|line| line.total).sum::<u64>() as f64
+                })
             }),
             tracks_played: average_prev(file, target, |r| r.tracks_played.map(|v| v as f64)),
         },
@@ -771,9 +862,10 @@ impl DaySheetRuntime {
                     }
                 }
             }
+            let unavailable = self.unavailable_agents();
             let card = target
                 .as_ref()
-                .map(|day| build_card(&inner, day, &current_day, tasks_total_now));
+                .map(|day| build_card(&inner, day, &current_day, tasks_total_now, &unavailable));
             let state = DaySheetState {
                 settings: inner.settings.clone(),
                 card,
@@ -992,12 +1084,23 @@ mod tests {
             .expect("day")
     }
 
-    fn tokens(input: u64, output: u64, cache_creation: u64, cache_read: u64) -> ClaudeTokens {
-        ClaudeTokens {
+    fn entry(
+        date: &str,
+        agent: &str,
+        model: &str,
+        input: u64,
+        output: u64,
+        cached: u64,
+    ) -> crate::usage::providers::TokenEntry {
+        crate::usage::providers::TokenEntry {
+            user: String::from("tester"),
+            agent: String::from(agent),
+            model: String::from(model),
+            date: String::from(date),
             input,
             output,
-            cache_creation,
-            cache_read,
+            cached,
+            total: input.saturating_add(output).saturating_add(cached),
         }
     }
 
@@ -1038,26 +1141,28 @@ mod tests {
         let today = day(&file, "2026-01-15");
         assert_eq!(today.focus_rounds, Some(0));
         assert_eq!(today.water_ml, Some(0));
-        // Claude is unknown until transcript sums exist.
-        assert_eq!(today.claude_tokens, None);
+        // Tokens stay unknown until an adapter reports a line.
+        assert!(today.tokens.is_empty());
         assert_eq!(file.installed_on.as_deref(), Some("2026-01-15"));
 
-        apply_claude_totals(
+        apply_token_entries(
             &mut file,
             "2026-01-15",
-            &BTreeMap::from([(
-                String::from("2026-01-10"),
-                tokens(10_000, 2_000, 5_000, 25_000),
-            )]),
-            true,
+            &[entry(
+                "2026-01-10",
+                "Claude Code",
+                "claude-sonnet-4-5",
+                10_000,
+                2_000,
+                30_000,
+            )],
         );
         let past = day(&file, "2026-01-10");
-        assert_eq!(
-            past.claude_tokens,
-            Some(tokens(10_000, 2_000, 5_000, 25_000))
-        );
-        assert_eq!(past.claude_tokens.expect("known").total(), 42_000);
-        // A day reconstructed from Claude logs alone knows nothing else.
+        assert_eq!(past.tokens.len(), 1);
+        assert_eq!(past.tokens[0].agent, "Claude Code");
+        assert_eq!(past.tokens[0].model, "claude-sonnet-4-5");
+        assert_eq!(past.tokens[0].total, 42_000);
+        // A day reconstructed from adapter logs alone knows nothing else.
         assert_eq!(past.focus_rounds, None);
         assert_eq!(past.water_ml, None);
     }
@@ -1088,72 +1193,73 @@ mod tests {
     }
 
     #[test]
-    fn claude_totals_freeze_past_days_and_ignore_empty_polls() {
+    fn token_entries_freeze_past_days_and_ignore_empty_polls() {
         let mut file = DaySheetFile::default();
-        let sums = BTreeMap::from([
-            (
-                String::from("2026-01-14"),
-                tokens(4_000, 1_000, 2_000, 3_000),
-            ),
-            (String::from("2026-01-15"), tokens(200, 100, 50, 150)),
-        ]);
-        apply_claude_totals(&mut file, "2026-01-15", &sums, true);
-        assert_eq!(
-            day(&file, "2026-01-14").claude_tokens,
-            Some(tokens(4_000, 1_000, 2_000, 3_000))
-        );
-        assert_eq!(
-            day(&file, "2026-01-15").claude_tokens,
-            Some(tokens(200, 100, 50, 150))
-        );
+        let first = [
+            entry("2026-01-14", "Claude Code", "claude-sonnet-4-5", 4_000, 1_000, 5_000),
+            entry("2026-01-15", "Claude Code", "claude-sonnet-4-5", 200, 100, 200),
+        ];
+        apply_token_entries(&mut file, "2026-01-15", &first);
+        assert_eq!(day(&file, "2026-01-14").tokens[0].total, 10_000);
+        assert_eq!(day(&file, "2026-01-15").tokens[0].total, 500);
 
-        // A later poll with different sums cannot rewrite the frozen day,
-        // and the current day never shrinks per kind when files vanish.
-        let changed = BTreeMap::from([
-            (String::from("2026-01-14"), tokens(99_000, 0, 0, 0)),
-            (String::from("2026-01-15"), tokens(100, 500, 0, 0)),
-        ]);
-        apply_claude_totals(&mut file, "2026-01-15", &changed, true);
-        assert_eq!(
-            day(&file, "2026-01-14").claude_tokens,
-            Some(tokens(4_000, 1_000, 2_000, 3_000))
-        );
-        assert_eq!(
-            day(&file, "2026-01-15").claude_tokens,
-            Some(tokens(200, 500, 50, 150))
-        );
+        // A later poll cannot rewrite the frozen past day; the current day
+        // keeps the highest value per counter when a log shrinks.
+        let changed = [
+            entry("2026-01-14", "Claude Code", "claude-sonnet-4-5", 99_000, 0, 0),
+            entry("2026-01-15", "Claude Code", "claude-sonnet-4-5", 100, 500, 200),
+            entry("2026-01-15", "Codex", "gpt-5-codex", 300, 100, 50),
+        ];
+        apply_token_entries(&mut file, "2026-01-15", &changed);
+        assert_eq!(day(&file, "2026-01-14").tokens[0].total, 10_000);
+        let today = day(&file, "2026-01-15");
+        assert_eq!(today.tokens.len(), 2);
+        let claude = today
+            .tokens
+            .iter()
+            .find(|line| line.agent == "Claude Code")
+            .expect("claude line");
+        assert_eq!(claude.input, 200);
+        assert_eq!(claude.output, 500);
+        assert_eq!(claude.cached, 200);
+        let codex = today
+            .tokens
+            .iter()
+            .find(|line| line.agent == "Codex")
+            .expect("codex line");
+        assert_eq!(codex.model, "gpt-5-codex");
+        assert_eq!(codex.total, 450);
 
-        // No entries at all (logs deleted, provider gone) stays unknown
-        // rather than overwriting a saved total with zero.
+        // No entries at all (logs deleted, provider gone) changes nothing.
         let mut fresh = DaySheetFile::default();
-        apply_claude_totals(&mut fresh, "2026-01-15", &BTreeMap::new(), false);
+        apply_token_entries(&mut fresh, "2026-01-15", &[]);
         assert!(fresh.days.is_empty());
     }
 
     #[test]
-    fn claude_stays_unknown_until_today_has_an_entry() {
+    fn tokens_stay_unknown_until_an_adapter_reports_a_line() {
         let mut file = DaySheetFile::default();
         ensure_current_day(&mut file, "2026-01-15");
 
-        // A poll whose entries all fall on past days: today is still
-        // unknown, not a known zero.
-        let past_only = BTreeMap::from([(String::from("2026-01-14"), tokens(1_000, 500, 0, 0))]);
-        apply_claude_totals(&mut file, "2026-01-15", &past_only, true);
-        assert_eq!(day(&file, "2026-01-15").claude_tokens, None);
-
-        // Provider missing or disabled means no poll happens at all;
-        // the empty-poll form of that leaves today unknown too.
-        apply_claude_totals(&mut file, "2026-01-15", &BTreeMap::new(), false);
-        assert_eq!(day(&file, "2026-01-15").claude_tokens, None);
-
-        // The first entry today, even a zero-token one, makes today
-        // known: the sum over today's entries is a real measurement.
-        let today = BTreeMap::from([(String::from("2026-01-15"), tokens(0, 0, 0, 0))]);
-        apply_claude_totals(&mut file, "2026-01-15", &today, true);
-        assert_eq!(
-            day(&file, "2026-01-15").claude_tokens,
-            Some(tokens(0, 0, 0, 0))
+        // A poll whose entries all fall on past days leaves today unknown.
+        apply_token_entries(
+            &mut file,
+            "2026-01-15",
+            &[entry("2026-01-14", "Codex", "gpt-5-codex", 1_000, 500, 0)],
         );
+        assert!(day(&file, "2026-01-15").tokens.is_empty());
+
+        // An empty poll leaves today unknown too.
+        apply_token_entries(&mut file, "2026-01-15", &[]);
+        assert!(day(&file, "2026-01-15").tokens.is_empty());
+
+        // A zero-token line is skipped, never stored as a zero.
+        apply_token_entries(
+            &mut file,
+            "2026-01-15",
+            &[entry("2026-01-15", "Gemini CLI", "gemini-2.5-pro", 0, 0, 0)],
+        );
+        assert!(day(&file, "2026-01-15").tokens.is_empty());
     }
 
     #[test]
@@ -1237,15 +1343,17 @@ mod tests {
         assert_eq!(first.water_ml, Some(1_250));
         assert_eq!(first.tasks_done, Some(3));
         assert_eq!(first.tasks_total, None);
-        assert_eq!(
-            first.claude_tokens,
-            Some(tokens(12_000, 4_000, 1_000, 30_000))
-        );
+        assert_eq!(first.tokens.len(), 1);
+        assert_eq!(first.tokens[0].agent, "Claude Code");
+        assert_eq!(first.tokens[0].model, "Not recorded");
+        assert_eq!(first.tokens[0].input, 12_000);
+        assert_eq!(first.tokens[0].output, 4_000);
+        assert_eq!(first.tokens[0].cached, 31_000);
+        assert_eq!(first.tokens[0].total, 47_000);
         assert_eq!(first.tracks_played, Some(9));
-        assert!(first.claude_frozen);
         let second = day(&loaded, "2026-01-12");
-        assert_eq!(second.claude_tokens, Some(tokens(500, 250, 0, 750)));
-        assert!(!second.claude_frozen);
+        assert_eq!(second.tokens[0].cached, 750);
+        assert_eq!(second.tokens[0].total, 1_500);
         assert_eq!(
             loaded.last_track_key.as_deref(),
             Some("brave|Slow Arc|Hospitality")
@@ -1283,9 +1391,10 @@ mod tests {
         assert_eq!(record.focus_rounds, Some(1));
         assert_eq!(record.tasks_done, Some(2));
         assert_eq!(record.tasks_total, None);
-        // The v1 total survives as the migrated split's total.
-        assert_eq!(record.claude_tokens.expect("known").total(), 42_000);
-        assert!(record.claude_frozen);
+        // The v1 total survives as one migrated agent line.
+        assert_eq!(record.tokens.len(), 1);
+        assert_eq!(record.tokens[0].agent, "Claude Code");
+        assert_eq!(record.tokens[0].total, 42_000);
         assert!(path.with_extension("json.v1.bak").exists());
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1304,35 +1413,70 @@ mod tests {
                 apply_water(&mut file, date, i64::from(ml));
             }
         }
-        apply_claude_totals(
+        apply_token_entries(
             &mut file,
             "2026-01-12",
-            &BTreeMap::from([(
-                String::from("2026-01-11"),
-                tokens(1_000, 1_000, 1_000, 1_000),
-            )]),
-            true,
+            &[entry(
+                "2026-01-11",
+                "Claude Code",
+                "claude-sonnet-4-5",
+                1_000,
+                1_000,
+                2_000,
+            )],
         );
         file
     }
 
     #[test]
-    fn card_averages_hide_below_three_days_and_use_claude_totals() {
+    fn card_averages_hide_below_three_days_and_use_token_totals() {
         let mut file = seeded_file();
         ensure_current_day(&mut file, "2026-01-12");
-        let card = build_card(&file, "2026-01-12", "2026-01-12", Some(6));
+        let card = build_card(&file, "2026-01-12", "2026-01-12", Some(6), &[]);
         assert!(card.is_current_day);
         assert_eq!(card.tasks_total, Some(6));
         assert_eq!(card.averages.focus_ms, Some(120.0 * 60_000.0));
         // Only two days have water: comparison hidden.
         assert_eq!(card.averages.water_ml, None);
-        // One Claude day is not enough either.
-        assert_eq!(card.averages.claude_tokens, None);
+        // One token day is not enough either.
+        assert_eq!(card.averages.token_total, None);
 
-        let past = build_card(&file, "2026-01-11", "2026-01-12", Some(6));
+        let past = build_card(&file, "2026-01-11", "2026-01-12", Some(6), &[]);
         assert!(!past.is_current_day);
-        assert_eq!(past.claude_total, Some(4_000));
-        assert_eq!(past.claude_tokens, Some(tokens(1_000, 1_000, 1_000, 1_000)));
+        assert_eq!(past.token_total, Some(4_000));
+        assert_eq!(past.tokens.len(), 1);
+        assert_eq!(past.tokens[0].agent, "Claude Code");
+        assert_eq!(past.tokens[0].model, "claude-sonnet-4-5");
+    }
+
+    #[test]
+    fn card_lists_each_agent_with_a_combined_total_and_unavailable_agents() {
+        let mut file = DaySheetFile::default();
+        apply_token_entries(
+            &mut file,
+            "2026-01-12",
+            &[
+                entry("2026-01-12", "Claude Code", "claude-sonnet-4-5", 700, 300, 0),
+                entry("2026-01-12", "Codex", "gpt-5-codex", 400, 100, 50),
+                entry("2026-01-12", "Gemini CLI", "gemini-2.5-pro", 200, 100, 0),
+            ],
+        );
+        let card = build_card(
+            &file,
+            "2026-01-12",
+            "2026-01-12",
+            None,
+            &[String::from("Cursor"), String::from("GitHub Copilot")],
+        );
+        assert_eq!(card.tokens.len(), 3);
+        // Largest line first.
+        assert_eq!(card.tokens[0].agent, "Claude Code");
+        assert_eq!(card.tokens[0].total, 1_000);
+        assert_eq!(card.tokens[1].agent, "Codex");
+        assert_eq!(card.tokens[1].model, "gpt-5-codex");
+        assert_eq!(card.tokens[2].agent, "Gemini CLI");
+        assert_eq!(card.token_total, Some(1_850));
+        assert_eq!(card.tokens_unavailable, ["Cursor", "GitHub Copilot"]);
     }
 
     #[test]
@@ -1342,12 +1486,12 @@ mod tests {
         apply_task_completed(&mut file, "2026-01-10");
         ensure_current_day(&mut file, "2026-01-11");
         apply_focus(&mut file, "2026-01-12", 25 * 60_000);
-        let card = build_card(&file, "2026-01-12", "2026-01-12", None);
+        let card = build_card(&file, "2026-01-12", "2026-01-12", None, &[]);
         assert_eq!((card.consistency_active, card.consistency_total), (2, 3));
         assert_eq!(card.consistency_days, [true, false, true]);
 
         // Past the first week the window is the full 7 days.
-        let later = build_card(&file, "2026-01-20", "2026-01-20", None);
+        let later = build_card(&file, "2026-01-20", "2026-01-20", None, &[]);
         assert_eq!((later.consistency_active, later.consistency_total), (0, 7));
         assert_eq!(later.consistency_days, [false; 7]);
     }

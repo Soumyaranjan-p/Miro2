@@ -14,7 +14,10 @@ export const PROVIDER_NAMES: Record<string, string> = {
   opencode: "OpenCode",
   claude: "Claude Code",
   codex: "Codex",
+  cursor: "Cursor",
   devin: "Devin",
+  gemini_cli: "Gemini CLI",
+  github_copilot: "GitHub Copilot",
 };
 
 /**
@@ -69,7 +72,7 @@ export function UsagePage() {
       <div className="page">
         <EmptyState
           title="No AI usage detected"
-          hint="Claude, Codex, Devin, OpenCode or Zcode activity lands here. Providers can be toggled in Settings."
+          hint="Claude Code, Codex, Cursor, Devin, Gemini CLI, GitHub Copilot, OpenCode or Zcode activity lands here. Providers can be toggled in Settings."
         />
       </div>
     );

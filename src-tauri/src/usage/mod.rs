@@ -52,6 +52,19 @@ fn run(app: AppHandle) {
             runtime.settings.lock().expect("settings mutex").clone()
         };
 
+        // Day Sheet token poll: every detected, enabled adapter contributes
+        // its lines in the shared record shape. There is no agent-specific
+        // branch here, so a new agent only needs its own adapter file.
+        let day_sheet = app.state::<crate::state::daysheet::DaySheetRuntime>();
+        let now_ms = crate::focus::now_ms() as i64;
+        let token_ctx = providers::TokenContext {
+            now_ms,
+            cutoff_hour: day_sheet.cutoff_hour(),
+            user: providers::local_user(),
+        };
+        let mut token_entries: Vec<providers::TokenEntry> = Vec::new();
+        let mut unavailable_agents: Vec<String> = Vec::new();
+
         let mut provider_states = Vec::new();
         for adapter in &adapters {
             let id = adapter.id().to_string();
@@ -62,6 +75,15 @@ fn run(app: AppHandle) {
             } else {
                 Default::default()
             };
+
+            if present && setting.enabled {
+                match adapter.tokens(&token_ctx) {
+                    providers::TokenData::Available(entries) => token_entries.extend(entries),
+                    providers::TokenData::NotAvailable => {
+                        unavailable_agents.push(adapter.agent_name().to_string())
+                    }
+                }
+            }
 
             let mut windows = Vec::new();
             for (sample, past_max) in output.windows.iter().zip(&output.past_maxima) {
@@ -86,32 +108,6 @@ fn run(app: AppHandle) {
                 });
             }
 
-            // Day Sheet: Claude entries carry timestamps, so each sheet
-            // day's per-kind tokens are a direct sum of them (saved daily,
-            // since transcript files are deleted on a rolling basis). A
-            // missing or disabled provider never ingests, so its days
-            // stay unknown instead of reading as zero usage.
-            if id == "claude" && present && setting.enabled {
-                use crate::state::daysheet::ClaudeTokens;
-                let entries: Vec<(i64, ClaudeTokens)> = output
-                    .day_entries
-                    .iter()
-                    .map(|(at_ms, counts)| {
-                        (
-                            *at_ms,
-                            ClaudeTokens {
-                                input: counts.input,
-                                output: counts.output,
-                                cache_creation: counts.cache_creation,
-                                cache_read: counts.cache_read,
-                            },
-                        )
-                    })
-                    .collect();
-                app.state::<crate::state::daysheet::DaySheetRuntime>()
-                    .ingest_claude(&app, &entries, crate::focus::now_ms() as i64);
-            }
-
             provider_states.push(ProviderUsage {
                 id,
                 present,
@@ -119,6 +115,11 @@ fn run(app: AppHandle) {
                 windows,
             });
         }
+
+        // A poll with no entries changes nothing, so days stay unknown
+        // instead of reading as zero usage.
+        day_sheet.ingest_tokens(&app, &token_entries, now_ms);
+        day_sheet.set_unavailable_agents(unavailable_agents);
 
         let _ = app.emit(
             "usage:update",
