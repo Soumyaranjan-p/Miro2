@@ -154,6 +154,14 @@ export function onVolumeUpdate(
   return listen<VolumeState>("volume:update", (event) => handler(event.payload));
 }
 
+/** State-only volume change (the default output switched), never a HUD event. */
+export function onVolumeSync(
+  handler: (state: VolumeState) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return Promise.resolve(() => {});
+  return listen<VolumeState>("volume:sync", (event) => handler(event.payload));
+}
+
 export function onWifiUpdate(
   handler: (state: WifiState) => void,
 ): Promise<UnlistenFn> {

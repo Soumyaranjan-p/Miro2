@@ -12,6 +12,8 @@ import "./VolumeHudFill.css";
 export interface VolumeHudFillProps {
   level: number;
   muted: boolean;
+  /** Bumps once per real volume event; state-only syncs leave it unchanged. */
+  event: number;
   hideAfter?: number;
   onHidden?: () => void;
 }
@@ -128,6 +130,7 @@ function useSpring(
 export function VolumeHudFill({
   level,
   muted,
+  event,
   hideAfter = 1600,
   onHidden,
 }: VolumeHudFillProps) {
@@ -136,12 +139,13 @@ export function VolumeHudFill({
   const openSpring = useSpring(0, 260, 22, reduced);
   const levelSpring = useSpring(level / 100, 220, 20, reduced);
 
-  // The HUD is event-driven: it opens only when the level or the mute flag
-  // moves away from the value this component last saw. Mounting must not
-  // raise it -- and dev builds double-invoke mount effects, so a "first run"
-  // flag is not enough -- nor must the first snapshot arriving after mount
-  // (level 0 -> the real number) read as a key press.
-  const lastRef = useRef({ level, muted });
+  // The HUD is event-driven: a real volume event (the `event` counter moves)
+  // opens it when the level or mute flag also moved away from the value this
+  // component last saw. Mounting must not raise it -- and dev builds
+  // double-invoke mount effects, so a "first run" flag is not enough -- and
+  // a state-only sync (default output switched) carries no event, so it
+  // retargets the liquid without raising the pill.
+  const lastRef = useRef({ level, muted, event });
   // The close is latched. The pill is removed the moment the exit ends, and
   // only a new level/mute change raises it again, so a dropping spring or a
   // repaint cannot blink a tiny pill back after the card has shut.
@@ -183,18 +187,19 @@ export function VolumeHudFill({
     }, EXIT_MS);
   }, [openSpring, onHidden]);
 
-  // Auto-collapse: open on every real level/muted change, restart the timer.
+  // Auto-collapse: open on every real level/muted event, restart the timer.
   useEffect(() => {
     levelSpring.setTarget(level / 100);
     const last = lastRef.current;
-    lastRef.current = { level, muted };
+    lastRef.current = { level, muted, event };
     if (last.level === level && last.muted === muted) return;
+    if (last.event === event) return;
     openTo();
     window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(closeHud, hideAfter);
     return () => window.clearTimeout(timerRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [level, muted, hideAfter]);
+  }, [level, muted, event, hideAfter]);
 
   useEffect(() => {
     return () => {

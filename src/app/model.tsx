@@ -40,6 +40,7 @@ import {
   onShelfUpdate,
   onSystemUpdate,
   onTodoUpdate,
+  onVolumeSync,
   onVolumeUpdate,
   onWaterUpdate,
   onWifiUpdate,
@@ -94,6 +95,8 @@ interface NotchModel {
   bluetooth: BluetoothState | null;
   /** The joined Wi-Fi network; null in the app until a Rust thread reports one. */
   wifi: WifiState | null;
+  /** Bumps on every real volume event; state-only syncs leave it unchanged. */
+  volumeEvent: number;
   /** A wall-clock beat (250 ms) while a session runs, so countdowns tick. */
   now: number;
   /** True while an OS drag is over the notch; the shelf page shows its drop target. */
@@ -206,6 +209,7 @@ export function NotchProvider({ children }: { children: ReactNode }) {
   const [power, setPower] = useState<PowerState | null>(null);
   const [bluetooth, setBluetooth] = useState<BluetoothState | null>(null);
   const [wifi, setWifi] = useState<WifiState | null>(null);
+  const [volumeEvent, setVolumeEvent] = useState(0);
   const [dragActive, setDragActive] = useState(false);
   const [daySheetState, setDaySheetState] = useState<DaySheetState | null>(null);
   const clock = useMinuteClock();
@@ -226,9 +230,11 @@ export function NotchProvider({ children }: { children: ReactNode }) {
     const watch = <T,>(
       subscribe: (handler: (value: T) => void) => Promise<() => void>,
       apply: (current: AppSnapshot, value: T) => AppSnapshot,
+      onReceived?: () => void,
     ) => {
       subscribe((value) => {
         setSnapshot((current) => (current ? apply(current, value) : current));
+        onReceived?.();
       }).then((stop) => {
         if (cancelled) stop();
         else stops.push(stop);
@@ -264,7 +270,14 @@ export function NotchProvider({ children }: { children: ReactNode }) {
     watch(onShelfUpdate, (current, shelf) => ({ ...current, shelf }));
     watch(onTodoUpdate, (current, todo) => ({ ...current, todo }));
     watch(onSettingsUpdate, (current, settings) => ({ ...current, settings }));
-    watch(onVolumeUpdate, (current, volume) => ({ ...current, volume }));
+    watch(
+      onVolumeUpdate,
+      (current, volume) => ({ ...current, volume }),
+      () => setVolumeEvent((event) => event + 1),
+    );
+    // State-only sync: the default output switched, so the numbers move but
+    // the volume HUD must not open.
+    watch(onVolumeSync, (current, volume) => ({ ...current, volume }));
 
     const subscribeSide = <T,>(
       subscribe: (handler: (value: T) => void) => Promise<() => void>,
@@ -443,6 +456,7 @@ export function NotchProvider({ children }: { children: ReactNode }) {
         volume: { volume: clamped, muted: false },
       })),
     );
+    setVolumeEvent((event) => event + 1);
     preMuteVolumeRef.current = clamped;
     void setVolumeCommand(clamped);
   }, []);
@@ -464,6 +478,7 @@ export function NotchProvider({ children }: { children: ReactNode }) {
         };
       }),
     );
+    setVolumeEvent((event) => event + 1);
     if (muting) {
       const before = snapshot?.volume.volume ?? 40;
       preMuteVolumeRef.current = before > 0 ? before : 40;
@@ -830,6 +845,7 @@ export function NotchProvider({ children }: { children: ReactNode }) {
       power: isTauri ? power : mockPowerState(),
       bluetooth: isTauri ? bluetooth : mockBluetoothState(),
       wifi: isTauri ? wifi : mockWifiState(),
+      volumeEvent,
       now,
       dragActive,
       daySheet: daySheetState ?? {
@@ -872,6 +888,7 @@ export function NotchProvider({ children }: { children: ReactNode }) {
     power,
     bluetooth,
     wifi,
+    volumeEvent,
     dragActive,
     daySheetState,
     dismissDaySheetCard,

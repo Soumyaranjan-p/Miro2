@@ -118,7 +118,7 @@ function errorMessage(error: unknown): string {
 }
 
 function isSignatureError(error: unknown): boolean {
-  return /sign|verif|signature|unauthorized/i.test(errorMessage(error));
+  return /sign|verif|signature/i.test(errorMessage(error));
 }
 
 /**

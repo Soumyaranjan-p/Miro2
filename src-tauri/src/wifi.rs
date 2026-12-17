@@ -38,13 +38,12 @@ fn run(app: AppHandle) {
     loop {
         let state = read_wifi();
         if last.as_ref() != Some(&state) {
-            // A join and a leave are both events: each plays a card, so each
-            // must give the card a window. The network that was already up
-            // when Miro started is the machine's state, not an event.
-            let flipped = last
-                .as_ref()
-                .is_some_and(|previous| previous.connected != state.connected);
-            if flipped {
+            // A join, a leave and a move to another network are all events:
+            // each plays a card, so each must give the card a window. The
+            // network that was already up when Miro started is the machine's
+            // state, not an event.
+            let event = last.as_ref().is_some_and(|previous| is_event(previous, &state));
+            if event {
                 if let Some(notch) = app.try_state::<NotchRuntime>() {
                     notch.flash(Duration::from_millis(CARD_FLASH_MS));
                 }
@@ -54,6 +53,15 @@ fn run(app: AppHandle) {
         }
         thread::sleep(Duration::from_millis(TICK_MS));
     }
+}
+
+/// Whether a state change is something the frontend plays a card for. The
+/// card opens on any `connected` or `ssid` change while joined, so a switch
+/// straight from one network to another is an event too — the connection
+/// flag never moves, yet the card now shows a different name.
+fn is_event(previous: &WifiState, next: &WifiState) -> bool {
+    previous.connected != next.connected
+        || (next.connected && previous.ssid != next.ssid)
 }
 
 fn read_wifi() -> WifiState {
@@ -90,5 +98,43 @@ fn read_wifi() -> WifiState {
     WifiState {
         connected: true,
         ssid: if name.is_empty() { None } else { Some(name) },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn joined(ssid: &str) -> WifiState {
+        WifiState {
+            connected: true,
+            ssid: Some(String::from(ssid)),
+        }
+    }
+
+    fn offline() -> WifiState {
+        WifiState {
+            connected: false,
+            ssid: None,
+        }
+    }
+
+    #[test]
+    fn a_join_and_a_leave_are_events() {
+        assert!(is_event(&offline(), &joined("Home")));
+        assert!(is_event(&joined("Home"), &offline()));
+    }
+
+    #[test]
+    fn moving_to_another_network_is_an_event() {
+        assert!(is_event(&joined("Home"), &joined("Cafe")));
+        // A name Windows withholds mid-switch still changes the card.
+        assert!(is_event(&joined("Home"), &joined("")));
+    }
+
+    #[test]
+    fn an_unchanged_state_is_not_an_event() {
+        assert!(!is_event(&joined("Home"), &joined("Home")));
+        assert!(!is_event(&offline(), &offline()));
     }
 }

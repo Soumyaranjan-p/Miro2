@@ -40,6 +40,38 @@ const CAPTURE_PROCESSES: &[&str] = &[
     "fscapture.exe",
 ];
 
+/// Windows' own switchers are topmost, full-monitor windows, so
+/// `foreground_is_fullscreen` read them as a fullscreen app: every Alt+Tab
+/// hid the notch for as long as the switcher was up and it blinked back a
+/// few hundred milliseconds later. They are shell chrome, not content, and
+/// never count.
+const SWITCHER_CLASSES: &[&str] = &[
+    // Win 11 Alt+Tab, Task View and the virtual-desktop switcher.
+    "XamlExplorerHostIslandWindow",
+    // Win 11 shell surface host (start, search, quick settings).
+    "ApplicationManager_DesktopShellWindow",
+    // Win 10 Alt+Tab and Task View.
+    "MultitaskingViewFrame",
+    "TaskSwitcherWnd",
+    "TaskSwitcherOverlayWnd",
+    // The shell's foreground-activation helper, up for a moment on a switch.
+    "ForegroundStaging",
+    // Win+Space input-language switcher.
+    "Shell_InputSwitchTopLevelWindow",
+];
+
+/// Processes that are the Windows shell itself. A window one of them owns is
+/// chrome (switchers, flyouts, the desktop), never an app to step aside for.
+/// The switchers live in `explorer.exe` on every Windows 11 build; Search
+/// paints a full-monitor window over everything when opened, too.
+const SHELL_PROCESSES: &[&str] = &[
+    "explorer.exe",
+    "shellexperiencehost.exe",
+    "startmenuexperiencehost.exe",
+    "searchhost.exe",
+    "searchapp.exe",
+];
+
 pub fn cursor_position() -> Option<POINT> {
     let mut point = POINT::default();
     unsafe { GetCursorPos(&mut point).ok()? };
@@ -164,11 +196,43 @@ fn foreground_window() -> Option<HWND> {
         return None;
     }
 
+    // Alt+Tab, Win+Tab and Win+Space paint a full-monitor window for as long
+    // as the keys are held. Counting them as fullscreen is what hid the notch
+    // on every window switch.
+    if is_shell_owned(hwnd) {
+        return None;
+    }
+
     if unsafe { IsZoomed(hwnd).as_bool() } {
         return None;
     }
 
     Some(hwnd)
+}
+
+/// True for a window the shell owns: a known switcher class, or any window
+/// whose process is the shell. A failed process lookup still leaves the class
+/// check, so a switcher we can see by name is never counted.
+fn is_shell_owned(hwnd: HWND) -> bool {
+    if class_name(hwnd).is_some_and(|class| is_switcher_class(&class)) {
+        return true;
+    }
+    process_name(hwnd).is_some_and(|name| SHELL_PROCESSES.contains(&name.as_str()))
+}
+
+fn is_switcher_class(class: &str) -> bool {
+    SWITCHER_CLASSES
+        .iter()
+        .any(|known| class.eq_ignore_ascii_case(known))
+}
+
+fn class_name(hwnd: HWND) -> Option<String> {
+    let mut buffer = [0u16; 64];
+    let length = unsafe { GetClassNameW(hwnd, &mut buffer) };
+    if length <= 0 {
+        return None;
+    }
+    Some(String::from_utf16_lossy(&buffer[..length as usize]))
 }
 
 fn covers_monitor(hwnd: HWND, monitor: &Monitor) -> bool {
@@ -189,15 +253,35 @@ fn covers_monitor(hwnd: HWND, monitor: &Monitor) -> bool {
 }
 
 fn is_shell_window(hwnd: HWND) -> bool {
-    let mut buffer = [0u16; 64];
-    let length = unsafe { GetClassNameW(hwnd, &mut buffer) };
-    if length <= 0 {
-        return false;
+    matches!(
+        class_name(hwnd).as_deref(),
+        Some("Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_task_switcher_is_not_a_fullscreen_app() {
+        // The Win 11 Alt+Tab / Task View host, as measured on the shell.
+        assert!(is_switcher_class("XamlExplorerHostIslandWindow"));
+        assert!(is_switcher_class("ForegroundStaging"));
+        assert!(is_switcher_class("MultitaskingViewFrame"));
+        // The class compare is case-insensitive.
+        assert!(is_switcher_class("xamlexplorerhostislandwindow"));
+        // A real app window still counts.
+        assert!(!is_switcher_class("Chrome_WidgetWin_1"));
+        assert!(!is_switcher_class("ApplicationFrameWindow"));
+        assert!(!is_switcher_class(""));
     }
 
-    let class = String::from_utf16_lossy(&buffer[..length as usize]);
-    matches!(
-        class.as_str(),
-        "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
-    )
+    #[test]
+    fn only_shell_processes_are_shell_owned() {
+        assert!(SHELL_PROCESSES.contains(&"explorer.exe"));
+        assert!(SHELL_PROCESSES.contains(&"shellexperiencehost.exe"));
+        assert!(SHELL_PROCESSES.contains(&"searchhost.exe"));
+        assert!(!SHELL_PROCESSES.contains(&"chrome.exe"));
+    }
 }

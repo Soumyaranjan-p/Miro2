@@ -46,8 +46,10 @@ export function UpdatePrompt() {
   const focusActive = snapshot.focus.running || snapshot.focus.pausedMs > 0;
   const status = updater.status;
   const version = updater.pendingVersion;
-  const showError =
-    status === "error" && (Boolean(version) || updater.errorIsSignature);
+  /* A failed check has no pending version, so it never opens the prompt --
+     even when the error text looks like a signature failure. Only an install
+     failure on a real pending update has something to report. */
+  const showError = status === "error" && Boolean(version);
 
   const visible =
     !focusActive &&

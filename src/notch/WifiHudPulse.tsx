@@ -141,17 +141,31 @@ export function WifiHudPulse({
     [openSpring],
   );
 
-  // Opens on mount and on every connected/networkName change; the last
-  // non-empty name is kept for the disconnected text.
+  // The card is event-driven: it opens when `connected` or the network name
+  // moves away from the value this component last saw. Mounting must not
+  // raise it -- the network already joined when Miro started is the machine's
+  // state, not an event -- and dev builds double-invoke mount effects, so
+  // the last-seen value is state: both mount passes read the same null and
+  // skip. The last non-empty name is kept for the disconnected text.
+  const [seen, setSeen] = useState<{
+    connected: boolean;
+    networkName: string;
+  } | null>(null);
+
   useEffect(() => {
     if (networkName) lastNameRef.current = networkName;
+    if (!seen) {
+      setSeen({ connected, networkName });
+      return;
+    }
+    if (seen.connected === connected && seen.networkName === networkName) return;
+    setSeen({ connected, networkName });
     eventStartRef.current = performance.now() / 1000;
     openTo(1);
     window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(() => {
       openTo(0);
     }, hideAfter);
-    return () => window.clearTimeout(timerRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected, networkName, hideAfter]);
 

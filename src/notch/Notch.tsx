@@ -13,7 +13,7 @@ import { VolumeHudFill } from "./VolumeHudFill";
 import { WifiHudPulse } from "./WifiHudPulse";
 
 export default function Notch() {
-  const { phase, isPreview, setPreviewPhase, snapshot, wifi, daySheet } = useModel();
+  const { phase, isPreview, setPreviewPhase, snapshot, wifi, volumeEvent, daySheet } = useModel();
   const hoverTimer = useRef(0);
   const leaveTimer = useRef(0);
 
@@ -206,6 +206,7 @@ export default function Notch() {
         <VolumeHudFill
           level={snapshot?.volume.volume ?? 0}
           muted={snapshot?.volume.muted ?? false}
+          event={volumeEvent}
         />
         {wifi && (
           <WifiHudPulse
