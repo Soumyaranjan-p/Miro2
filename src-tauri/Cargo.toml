@@ -23,6 +23,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 blake3 = "1"
 pdf-extract = "0.12"
 tauri-plugin-dialog = "2"
+notify = "6"
 sysinfo = "0.33"
 tauri-plugin-global-shortcut = "2"
 windows-collections = "0.3.2"
@@ -31,6 +32,9 @@ windows = { version = "=0.62.2", features = [
   "Devices_Enumeration",
   "Media_Control",
   "Media_MediaProperties",
+  "Media_Ocr",
+  "Graphics_Imaging",
+  "Storage",
   "Win32_Media_Audio_Endpoints",
   "Storage_Streams",
   "Win32_Foundation",

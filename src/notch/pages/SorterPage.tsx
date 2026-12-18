@@ -144,10 +144,22 @@ export function SorterPage() {
           <SorterIcon size={13} />
         </span>
         <p className="t-title sorter-title">Sorter</p>
-        {state && state.totalMoved > 0 && (
-          <span className="t-label sorter-head-meta tnum">
-            {state.totalMoved} sorted
-          </span>
+        {reviewCount > 0 ? (
+          <button
+            type="button"
+            className="sorter-review-badge"
+            onClick={() => void sorterOpenReview()}
+            aria-label={`${reviewCount} files need review. Open the review window`}
+          >
+            {reviewCount} to review
+          </button>
+        ) : (
+          state &&
+          state.totalMoved > 0 && (
+            <span className="t-label sorter-head-meta tnum">
+              {state.totalMoved} sorted
+            </span>
+          )
         )}
       </div>
 

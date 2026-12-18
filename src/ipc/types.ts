@@ -273,6 +273,15 @@ export interface SorterState {
   needsReview: SorterPlanRow[];
 }
 
+/** Payload of the `sorter:auto-sorted` event (Phase 2 watcher). */
+export interface SorterAutoEvent {
+  oldPath: string;
+  newPath: string;
+  newName: string;
+  folder: string;
+  batchId: string;
+}
+
 export interface SorterSettings {
   folder: string | null;
   companies: string[];

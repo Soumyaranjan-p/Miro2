@@ -5,6 +5,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   createMockSnapshot,
   mockDaySheetState,
+  mockSorterAuto,
   mockSorterApply,
   mockSorterScan,
   mockSorterSettings,
@@ -26,6 +27,7 @@ import type {
   Settings,
   ShelfItem,
   SorterApplyResult,
+  SorterAutoEvent,
   SorterHistoryRow,
   SorterPlanRow,
   SorterScanResult,
@@ -620,4 +622,26 @@ export async function sorterOpenReview(): Promise<void> {
     return;
   }
   await invoke("sorter_open_review");
+}
+
+/** The Phase 2 watcher reports each auto-move here; the transient card
+ *  (not the page) is what plays it, and only while the notch is shown. */
+export function onSorterAutoSorted(
+  handler: (event: SorterAutoEvent) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return Promise.resolve(() => {});
+  return listen<SorterAutoEvent>("sorter:auto-sorted", (event) => handler(event.payload));
+}
+
+/** Turn the watcher on/off and set its folders. Persists both sides. */
+export async function sorterWatcherSet(
+  enabled: boolean,
+  folders: string[],
+): Promise<void> {
+  if (!isTauri) {
+    mockSorterAuto.enabled = enabled;
+    mockSorterAuto.folders = folders;
+    return;
+  }
+  await invoke("sorter_watcher_set", { enabled, folders });
 }

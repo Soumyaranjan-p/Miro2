@@ -4201,3 +4201,112 @@
     transition: none;
   }
 }
+
+/* Sorted card's Undo key: the one pointer-interactive piece inside the
+   pointer-events:none transient layer. It never takes keyboard focus on
+   its own; it is only reachable by pointer, like the card itself. */
+.transient-undo {
+  pointer-events: auto;
+  flex: none;
+  height: 20px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: rgb(var(--paper) / 0.1);
+  color: var(--text-primary);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  cursor: pointer;
+}
+
+.transient-undo:hover {
+  background: rgb(var(--paper) / 0.18);
+}
+
+/* Sorter settings: watched-folder chips reuse the usage-chip language
+   (filled when present). Reason: Settings already taught this pattern;
+   a second list style would make the page feel patched together. */
+.sorter-watch-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sorter-watch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 22px;
+  padding: 0 4px 0 8px;
+  border-radius: var(--radius-pill);
+  background: var(--i-surface);
+  color: var(--i-text);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+}
+
+.sorter-watch-name {
+  max-width: 130px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sorter-watch-remove {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--i-dim);
+  cursor: pointer;
+}
+
+.sorter-watch-remove:hover {
+  color: var(--i-text);
+  background: rgb(255 255 255 / 0.1);
+}
+
+.sorter-watch-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px dashed rgb(255 255 255 / 0.22);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--i-dim);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  cursor: pointer;
+}
+
+.sorter-watch-add:hover {
+  color: var(--i-text);
+  border-color: rgb(255 255 255 / 0.4);
+}
+
+.sorter-watch-hint {
+  color: var(--i-dim);
+}
+
+.sorter-review-badge {
+  margin-left: auto;
+  height: 18px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: rgb(255 159 10 / 0.18);
+  color: #ffd9a0;
+  font-size: 11px;
+  font-weight: var(--type-label-weight);
+  cursor: pointer;
+}
+
+.sorter-review-badge:hover {
+  background: rgb(255 159 10 / 0.28);
+}

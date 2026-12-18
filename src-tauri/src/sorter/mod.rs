@@ -8,6 +8,7 @@ pub mod extract;
 pub mod history;
 pub mod mover;
 pub mod namer;
+pub mod watcher;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -384,6 +385,86 @@ pub fn scan_at(
         rows,
         skipped,
         needs_review: needs_review_count,
+    })
+}
+
+/// Plan one file against `root` (Phase 2 watcher path). Duplicate when a
+/// sibling in the same folder has identical content.
+pub fn plan_single(root: &Path, path: &Path, companies: &[String]) -> Option<PlanRow> {
+    let file_name = path.file_name()?.to_string_lossy().into_owned();
+    let text = extract::extract_text(path);
+    let c = classify::classify(&file_name, text.as_deref(), companies);
+
+    let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    let mut duplicate_of: Option<String> = None;
+    if let Some(hash) = mover::hash_file(path) {
+        if let Ok(entries) = std::fs::read_dir(path.parent().unwrap_or(root)) {
+            for entry in entries.flatten() {
+                let sibling = entry.path();
+                if sibling == path || !sibling.is_file() {
+                    continue;
+                }
+                let same_size =
+                    std::fs::metadata(&sibling).map(|m| m.len()).unwrap_or(0) == size;
+                if same_size && mover::hash_file(&sibling).as_deref() == Some(hash.as_str()) {
+                    duplicate_of = Some(sibling.to_string_lossy().into_owned());
+                    break;
+                }
+            }
+        }
+    }
+    let is_duplicate = duplicate_of.is_some();
+    let folder_label = if is_duplicate {
+        "Duplicates".to_string()
+    } else {
+        c.doc_type.folder().to_string()
+    };
+    let dest_dir = root.join(&folder_label);
+    let proposed = if is_duplicate {
+        namer::ProposedName { name: file_name.clone(), needs_review: false }
+    } else {
+        namer::propose_name(
+            &file_name,
+            c.doc_type,
+            c.sender.as_deref(),
+            c.amount.as_deref(),
+            c.date.as_deref(),
+            c.confidence,
+            dest_dir.to_string_lossy().chars().count(),
+        )
+    };
+    let dest_path = mover::unique_path(&dest_dir, &proposed.name, &HashSet::new());
+    let needs_review = proposed.needs_review || c.confidence < classify::LOW_CONFIDENCE;
+    let meta = std::fs::metadata(path).ok();
+    Some(PlanRow {
+        id: path.to_string_lossy().into_owned(),
+        old_path: path.to_string_lossy().into_owned(),
+        old_name: file_name,
+        new_name: dest_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        folder: folder_label,
+        dest_folder: dest_dir.to_string_lossy().into_owned(),
+        dest_path: dest_path.to_string_lossy().into_owned(),
+        doc_type: c.doc_type.as_str().to_string(),
+        confidence: c.confidence,
+        needs_review,
+        is_duplicate,
+        duplicate_of,
+        size_bytes: size,
+        modified_ms: meta
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0),
+        reason: if is_duplicate {
+            "Exact duplicate of an earlier file".to_string()
+        } else if needs_review {
+            "Low confidence: kept the original name for your review".to_string()
+        } else {
+            format!("{} ({:.0}%)", c.doc_type.label(), c.confidence * 100.0)
+        },
     })
 }
 

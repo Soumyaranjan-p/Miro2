@@ -1,16 +1,25 @@
 import { useEffect, useState } from "react";
 
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+
 import {
   getUsageSettings,
   isTauri,
   notchPrefsGet,
   notchPrefsSet,
   setUsageSettings,
+  sorterSettingsGet,
+  sorterSettingsSet,
+  sorterWatcherSet,
 } from "../../ipc/client";
-import { mockUsageSettings } from "../../ipc/mock";
+import { mockSorterSettings, mockUsageSettings } from "../../ipc/mock";
 import { useModel } from "../../app/model";
-import type { DaySheetSettings, UsageSettings } from "../../ipc/types";
-import { MinusIcon, PlusIcon } from "../../ui/icons";
+import type {
+  DaySheetSettings,
+  SorterSettings,
+  UsageSettings,
+} from "../../ipc/types";
+import { CloseIcon, MinusIcon, PlusIcon } from "../../ui/icons";
 import { ISLAND_CONFIG } from "../islandConfig";
 import { PROVIDER_NAMES } from "./UsagePage";
 
@@ -93,6 +102,60 @@ export function SettingsPage() {
     ISLAND_CONFIG.hideDelay,
   );
   const [usage, setUsage] = useState<UsageSettings>({ providers: {} });
+  const [sorter, setSorter] = useState<SorterSettings | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (isTauri
+      ? sorterSettingsGet()
+      : Promise.resolve(mockSorterSettings())
+    ).then((loaded) => {
+      if (!cancelled) setSorter(loaded);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const saveSorter = (next: SorterSettings) => {
+    setSorter(next);
+    void sorterSettingsSet(next).catch(() => undefined);
+    void sorterWatcherSet(next.autoSort, next.watchedFolders).catch(
+      () => undefined,
+    );
+  };
+
+  const addWatchedFolder = async () => {
+    if (!sorter) return;
+    let picked: string | null = null;
+    if (isTauri) {
+      try {
+        const result = await openDialog({
+          directory: true,
+          multiple: false,
+          title: "Choose a folder to auto-sort",
+        });
+        if (typeof result === "string") picked = result;
+      } catch {
+        return;
+      }
+    } else {
+      picked = "C:\\Users\\Demo\\Downloads";
+    }
+    if (!picked || sorter.watchedFolders.includes(picked)) return;
+    saveSorter({
+      ...sorter,
+      watchedFolders: [...sorter.watchedFolders, picked],
+    });
+  };
+
+  const removeWatchedFolder = (folder: string) => {
+    if (!sorter) return;
+    saveSorter({
+      ...sorter,
+      watchedFolders: sorter.watchedFolders.filter((f) => f !== folder),
+    });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -226,6 +289,56 @@ export function SettingsPage() {
               onStep={stepShowTime}
             />
           </div>
+        </section>
+
+        <section
+          className="settings-group settings-daysheet"
+          aria-labelledby="settings-sorter"
+        >
+          <p className="settings-heading" id="settings-sorter">
+            Sorter
+          </p>
+          <div className="settings-row">
+            <span className="settings-label">Auto-sort new files</span>
+            <Switch
+              label="Auto-sort new files in watched folders"
+              checked={sorter?.autoSort ?? false}
+              onChange={() =>
+                sorter &&
+                saveSorter({ ...sorter, autoSort: !sorter.autoSort })
+              }
+            />
+          </div>
+          <div className="sorter-watch-list">
+            {(sorter?.watchedFolders ?? []).map((folder) => (
+              <span key={folder} className="sorter-watch-chip" title={folder}>
+                <span className="sorter-watch-name">
+                  {folder.split(/[/\\]/).filter(Boolean).pop() ?? folder}
+                </span>
+                <button
+                  type="button"
+                  className="sorter-watch-remove"
+                  aria-label={`Stop watching ${folder}`}
+                  onClick={() => removeWatchedFolder(folder)}
+                >
+                  <CloseIcon width={10} height={10} aria-hidden="true" />
+                </button>
+              </span>
+            ))}
+            <button
+              type="button"
+              className="sorter-watch-add"
+              onClick={() => void addWatchedFolder()}
+              aria-label="Add a folder to auto-sort"
+            >
+              <PlusIcon width={11} height={11} aria-hidden="true" />
+              <span>Watch folder</span>
+            </button>
+          </div>
+          <p className="t-label sorter-watch-hint">
+            Only confident matches move. Everything else waits in Needs
+            review on the Sorter page.
+          </p>
         </section>
 
         <div className="settings-chips">

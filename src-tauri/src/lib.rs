@@ -173,6 +173,7 @@ pub fn run() {
             sorter::sorter_settings_get,
             sorter::sorter_settings_set,
             sorter::sorter_open_review,
+            sorter::watcher::sorter_watcher_set,
         ])
         .setup(|app| {
             // Persisted state first: the focus thread presets its timer from
@@ -217,6 +218,7 @@ pub fn run() {
             media::spawn(app.handle().clone(), rx);
             usage::spawn(app.handle().clone());
             state::daysheet::spawn(app.handle().clone());
+            sorter::watcher::spawn(app.handle().clone());
             system::spawn(app.handle().clone());
             power::spawn(app.handle().clone());
             bluetooth::spawn(app.handle().clone());

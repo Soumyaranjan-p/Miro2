@@ -537,3 +537,18 @@ export function mockSorterSettings(): SorterSettings {
     watchedFolders: [],
   };
 }
+
+/** Browser-preview watcher state: toggling Auto-sort in Settings sticks
+ *  for the tab, and `?transient=sorted` plays one sample card. */
+export const mockSorterAuto: { enabled: boolean; folders: string[] } = {
+  enabled: false,
+  folders: [],
+};
+
+export const mockSorterAutoEvent = {
+  oldPath: `${MOCK_ROOT}\\aws-invoice.pdf`,
+  newPath: `${MOCK_ROOT}\\Invoices\\Amazon - Invoice - $1234.00 - 2025-01-12.pdf`,
+  newName: "Amazon - Invoice - $1234.00 - 2025-01-12.pdf",
+  folder: "Invoices",
+  batchId: "b-preview",
+};

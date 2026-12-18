@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useModel } from "../app/model";
-import { notchFlash } from "../ipc/client";
+import { notchFlash, onSorterAutoSorted, sorterUndo } from "../ipc/client";
+import { mockSorterAutoEvent } from "../ipc/mock";
 import { Count } from "../stageshow-kit/motion/Count";
 import { Meter } from "../stageshow-kit/parts/Meter";
-import { HeadphonesIcon } from "../ui/icons";
+import { HeadphonesIcon, SorterIcon } from "../ui/icons";
 
 interface TransientBase {
   id: number;
@@ -16,12 +17,27 @@ interface BluetoothTransient extends TransientBase {
   batteryPercent: number | null;
 }
 
-type Transient = BluetoothTransient;
+interface SortedTransient extends TransientBase {
+  kind: "sorted";
+  newName: string;
+  folder: string;
+  oldPath: string;
+}
 
-type TransientInput = Omit<BluetoothTransient, "id">;
+type Transient = BluetoothTransient | SortedTransient;
+
+type TransientInput =
+  | Omit<BluetoothTransient, "id">
+  | Omit<SortedTransient, "id">;
 
 /** Long enough to read, short enough to never feel like an interruption. */
 const BLUETOOTH_MS = 3_000;
+/** The sorted card carries an Undo key, so it stays a beat longer. */
+const SORTED_MS = 4_500;
+
+function durationFor(card: Transient): number {
+  return card.kind === "sorted" ? SORTED_MS : BLUETOOTH_MS;
+}
 const EXIT_MS = 200;
 /** Keep the pill risen past the card, plus one poll of slack, matching the
  *  Wi-Fi card's window (its hold outlasts its 3s card the same way). */
@@ -55,9 +71,9 @@ export function TransientLayer() {
 
   /** Rise out of the resting sliver for the length of this card. */
   const riseFromSliver = useCallback(
-    () => {
+    (card?: Transient | null) => {
       if (holdRef.current) return;
-      const holdMs = BLUETOOTH_MS + FLASH_SLACK_MS;
+      const holdMs = (card ? durationFor(card) : BLUETOOTH_MS) + FLASH_SLACK_MS;
       if (isPreview) {
         // The preview machine has no flash: raise the pill and let the
         // normal leave timers sink it again after the card.
@@ -74,9 +90,9 @@ export function TransientLayer() {
     (next: Transient | null) => {
       currentRef.current = next;
       setCurrent(next);
-      if (next) riseFromSliver();
+      if (next) riseFromSliver(next);
       if (next && !holdRef.current) {
-        timerRef.current = window.setTimeout(() => dismissRef.current(), BLUETOOTH_MS);
+        timerRef.current = window.setTimeout(() => dismissRef.current(), durationFor(next));
       } else if (!next) {
         busyRef.current = false;
       }
@@ -136,6 +152,31 @@ export function TransientLayer() {
     }
   }, [bluetooth, enqueue]);
 
+  // Sorter auto-moves: one card per file, queued like every other transient.
+  // Suppressed while the notch is hidden (fullscreen or the hotkey): the
+  // move is already in history, and a card over a game would be an
+  // interruption, not a notification. It never takes keyboard focus.
+  useEffect(() => {
+    let cancelled = false;
+    let stop: (() => void) | null = null;
+    void onSorterAutoSorted((event) => {
+      if (phaseRef.current === "hidden") return;
+      enqueue({
+        kind: "sorted",
+        newName: event.newName,
+        folder: event.folder,
+        oldPath: event.oldPath,
+      });
+    }).then((unlisten) => {
+      if (cancelled) unlisten();
+      else stop = unlisten;
+    });
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }, [enqueue]);
+
   // Preview deep link: ?transient=bt-disconnect plays one event on load so
   // the motion can be reviewed in a browser tab.
   useEffect(() => {
@@ -146,6 +187,14 @@ export function TransientLayer() {
     if (params.get("transient") === "bt-disconnect") {
       enqueue({ kind: "bt-disconnect", name: "Pixel Buds Pro", batteryPercent: null });
     }
+    if (params.get("transient") === "sorted") {
+      enqueue({
+        kind: "sorted",
+        newName: mockSorterAutoEvent.newName,
+        folder: mockSorterAutoEvent.folder,
+        oldPath: mockSorterAutoEvent.oldPath,
+      });
+    }
   }, [enqueue]);
 
   useEffect(() => () => window.clearTimeout(timerRef.current), []);
@@ -153,9 +202,9 @@ export function TransientLayer() {
   if (!current) return null;
 
   const level =
-    current.batteryPercent == null
-      ? null
-      : Math.min(100, Math.max(0, current.batteryPercent));
+    current.kind === "bt-disconnect" && current.batteryPercent != null
+      ? Math.min(100, Math.max(0, current.batteryPercent))
+      : null;
 
   return (
     <div
@@ -165,33 +214,58 @@ export function TransientLayer() {
       role="status"
       aria-live="polite"
     >
-      <div className="transient-card" key={current.id} data-muted>
-        <span className="transient-well" aria-hidden="true">
-          <HeadphonesIcon />
-        </span>
-        <span className="transient-copy">
-          <span className="transient-title">{current.name}</span>
-          <span className="t-label transient-sub">Disconnected</span>
-        </span>
-        {level != null && (
-          <span className="transient-meter">
-            <Meter value={level / 100} />
+      {current.kind === "sorted" ? (
+        <div className="transient-card" key={current.id}>
+          <span className="transient-well" aria-hidden="true">
+            <SorterIcon />
           </span>
-        )}
-        {level != null && (
-          <span
-            className="transient-reading"
-            aria-label={`${level} percent battery`}
+          <span className="transient-copy">
+            <span className="transient-title">{current.newName}</span>
+            <span className="t-label transient-sub">
+              Sorted to {current.folder}
+            </span>
+          </span>
+          <button
+            type="button"
+            className="transient-undo"
+            aria-label={`Undo sorting ${current.newName}`}
+            onClick={() => {
+              void sorterUndo({ oldPath: current.oldPath });
+              dismiss();
+            }}
           >
-            <Count
-              value={level}
-              className="t-title tnum"
-              format={(n) => `${Math.round(n)}%`}
-              duration={700}
-            />
+            Undo
+          </button>
+        </div>
+      ) : (
+        <div className="transient-card" key={current.id} data-muted>
+          <span className="transient-well" aria-hidden="true">
+            <HeadphonesIcon />
           </span>
-        )}
-      </div>
+          <span className="transient-copy">
+            <span className="transient-title">{current.name}</span>
+            <span className="t-label transient-sub">Disconnected</span>
+          </span>
+          {level != null && (
+            <span className="transient-meter">
+              <Meter value={level / 100} />
+            </span>
+          )}
+          {level != null && (
+            <span
+              className="transient-reading"
+              aria-label={`${level} percent battery`}
+            >
+              <Count
+                value={level}
+                className="t-title tnum"
+                format={(n) => `${Math.round(n)}%`}
+                duration={700}
+              />
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }
