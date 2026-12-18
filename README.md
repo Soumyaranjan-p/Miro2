@@ -99,7 +99,7 @@ src-tauri/src/
   state/                  persisted JSON (state.json, the Day Sheet log in daysheet.rs; usage settings live beside them)
 ```
 
-The webview also runs in a plain browser with mocks (`src/ipc/mock.ts`), which is how the UI can be developed without the native shell. Direct preview links (`?phase=expanded&page=widgets`, `?transient=charging`, `?daysheet=1` for a sample Day Sheet card) work in dev builds only; `?view=layout` opens the standalone layout chooser.
+The webview also runs in a plain browser with mocks (`src/ipc/mock.ts`), which is how the UI can be developed without the native shell. Direct preview links (`?phase=expanded&page=widgets`, `?transient=bt-disconnect`, `?daysheet=1` for a sample Day Sheet card) work in dev builds only; `?view=layout` opens the standalone layout chooser.
 
 ### Known edges
 

@@ -210,6 +210,13 @@
   display: none;
 }
 
+/* While charging, the ring with its green arc and bolt stays visible in the
+   collapsed pill so the state is readable after the charging card leaves. */
+.island-collapsed > .island-ring[data-charging="true"] {
+  display: block;
+  margin-right: 4px;
+}
+
 /* ── expanded layer: rows fade in staggered, scaling from the notch ── */
 
 .island-expanded {
@@ -292,6 +299,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 0 var(--i-pad-x);
+  transition: opacity 110ms var(--ease-fade);
 }
 
 .island-header-left {
@@ -2955,16 +2963,14 @@
   color: var(--i-dim);
 }
 
-/* Transient states are overlays, not sections: the charger plugging in and
-   Bluetooth audio arriving play a short card inside the notch and dismiss
-   themselves. pointer-events: none, an event can never block input.
-   The card is a stageshow-kit build: Count rolls the level figure and Meter
-   draws the level under the copy. Both read the island --ss-* tokens above,
-   and Meter's accent fill is the one live-state accent on the card.
-   No battery outline: the figure says the level, the meter says the share. */
+/* Transient states are overlays, not sections: Bluetooth audio leaving plays
+   a short card inside the notch and dismisses itself. pointer-events: none, an event can never block input.
+   One quiet line: well, title, optional meter, level figure. The meter only
+   shows in the expanded notch, where there is room for it; both the figure
+   and the meter read the island --ss-* tokens above. */
 .transient {
   position: absolute;
-  top: 4px;
+  top: 5px;
   left: 0;
   right: 0;
   display: flex;
@@ -2973,45 +2979,75 @@
   pointer-events: none;
 }
 
+/* One reading at a time: while a card shows, the pill's clock and the
+   expanded header step aside instead of showing through the card. */
+.notch-root[data-phase="collapsed"] .notch-shell:has(.transient) .island-collapsed {
+  opacity: 0;
+}
+
+.notch-root[data-phase="expanded"] .notch-shell:has(.transient) .island-header {
+  opacity: 0;
+}
+
 .transient-card {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  width: calc(100% - 24px);
+  height: 30px;
   min-width: 0;
-  max-width: calc(100% - var(--space-4));
-  padding: var(--space-1) var(--space-2);
+  padding: 0 10px;
   border-radius: 8px;
-  /* One solid raised plate, not a sheen: the card is an object on the edge,
-     so it carries a rim and one shadow instead of a gradient. */
-  background: rgb(var(--ink) / 0.94);
+  /* One raised plate, lighter than the pure black notch, so the card reads
+     as an object on the edge in the expanded state. */
+  background: #17181b;
   box-shadow:
-    inset 0 0 0 1px rgb(var(--paper) / 0.11),
+    inset 0 0 0 1px rgb(var(--paper) / 0.1),
     inset 0 1px 0 rgb(255 255 255 / 0.05),
-    0 6px 16px rgb(0 0 0 / 0.42);
+    0 4px 12px rgb(0 0 0 / 0.45);
   opacity: 1;
-  transform: translateY(0) scale(1);
-  transition:
-    transform 260ms var(--ease-cocoa),
-    opacity 220ms var(--ease-out-quint);
+  transform: none;
 }
 
-/* §7, the card arrives from the top edge it lives against, and leaves along
-   the same path. Exit is faster than enter. */
-@starting-style {
-  .transient:not([data-leaving]) .transient-card {
+/* The card opens down from the notch lip it lives against, and folds back up
+   on exit. Keyframes keep the resting card free of clip-path, so the entrance
+   never clips the card's shadow. */
+@keyframes transient-card-in {
+  from {
     opacity: 0;
-    transform: translateY(-10px) scale(0.96);
+    transform: translateY(-5px);
+    clip-path: inset(0 0 100% 0 round 8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    clip-path: inset(0 0 0 0 round 8px);
   }
 }
 
+@keyframes transient-card-out {
+  from {
+    opacity: 1;
+    transform: none;
+    clip-path: inset(0 0 0 0 round 8px);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+    clip-path: inset(0 0 100% 0 round 8px);
+  }
+}
+
+.transient:not([data-leaving]) .transient-card {
+  animation: transient-card-in 320ms var(--ease-cocoa) backwards;
+}
+
 .transient[data-leaving] .transient-card {
-  opacity: 0;
-  transform: translateY(-10px) scale(0.96);
-  transition-duration: 180ms, 160ms;
+  animation: transient-card-out 170ms var(--ease-cocoa) forwards;
 }
 
 /* The card is an event, so the eye lands in reading order: icon, copy,
-   figure. One 40ms step each, all inside the card's own 260ms entrance. */
+   figure. One 40ms step each, inside the card's own 320ms entrance. */
 .transient-well,
 .transient-copy,
 .transient-reading {
@@ -3055,29 +3091,7 @@
 .transient-well svg {
   width: 12px;
   height: 12px;
-}
-
-/* Connect only: one ring leaves the well as the device joins. A handshake
-   happens once, so the ring runs once and never loops; a disconnect gets no
-   motion, because it is information, not a moment. */
-.transient-ping {
-  position: absolute;
-  inset: 0;
-  border-radius: 6px;
-  box-shadow: 0 0 0 1px rgb(var(--accent) / 0.5);
-  pointer-events: none;
-  animation: transient-ping 640ms var(--ease-out-quint) 60ms backwards;
-}
-
-@keyframes transient-ping {
-  from {
-    transform: scale(0.85);
-    opacity: 0.9;
-  }
-  to {
-    transform: scale(1.55);
-    opacity: 0;
-  }
+  display: block;
 }
 
 /* A disconnect is information, not celebration: the same card, quiet wells. */
@@ -3087,20 +3101,18 @@
 }
 
 .transient-copy {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.transient-head {
-  display: flex;
+  display: inline-flex;
   align-items: baseline;
   gap: var(--space-2);
   min-width: 0;
+  overflow: hidden;
 }
 
 .transient-title {
+  font-size: var(--type-title-size);
+  line-height: var(--type-title-leading);
+  letter-spacing: var(--type-title-tracking);
+  font-weight: var(--type-title-weight);
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -3113,78 +3125,75 @@
   white-space: nowrap;
 }
 
-/* The kit Meter under the copy. Its width is the card's: the title can
-   ellipsise, the meter never needs to. Height folds with the pill (below)
-   by margin and padding, never by display, so reopening the notch does
-   not restart its clip-path fill. Width is empty-only safe: an unknown
-   level mounts no meter at all. */
+/* The kit Meter fills the space between the copy and the figure, and exists
+   only in the expanded notch. Width is empty-only safe: an unknown level
+   mounts no meter at all. */
 .transient-meter {
   display: block;
-  max-height: 12px;
+  flex: 1;
+  min-width: 40px;
   overflow: hidden;
-  transition:
-    max-height 140ms var(--ease-cocoa),
-    margin-top 140ms var(--ease-cocoa),
-    opacity 120ms var(--ease-fade);
 }
 
 .transient-meter .ss-meter {
-  width: 132px;
-  max-width: calc(100vw - 120px);
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
 }
 
-/* The figure is the card's one focal point, as on the volume HUD: Count
-   rolls it from empty to the real level, Title step, tabular. A wide
-   figure keeps a fixed slot so the meter never jumps as digits roll. */
+/* The figure is the card's one focal point: Count rolls it up from empty,
+   Title step, tabular. A fixed slot keeps the meter steady as the figure
+   grows from one digit to two, and sits flush right. */
 .transient-reading {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   flex: none;
   min-width: 44px;
   color: var(--text-primary);
 }
 
 .transient-reading .ss-count__unit {
-  color: var(--text-secondary);
-  font-size: var(--type-label-size);
-  font-weight: var(--type-label-weight);
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
 }
 
-/* Collapsed, the card condenses to one quiet line inside the pill: the well
-   keeps the state and the figure keeps the level, so the sub-words fold
-   away and the meter's height closes like a drawer. Nothing here uses
-   display: hiding and showing the meter would restart Count and the fill,
-   so the level would climb again every time the notch reopened. */
-.transient[data-phase="collapsed"] .transient-sub {
-  max-width: 0;
-  opacity: 0;
-  overflow: hidden;
+/* Collapsed (and on the way up from the sliver), the card is the pill's one
+   line: well, title, figure. The clock steps aside, and the sub words and the
+   meter drop out. Starting compact in the sliver means the rise never reflows
+   the card. */
+.transient:not([data-phase="expanded"]) {
+  top: 2px;
 }
 
-.transient[data-phase="collapsed"] .transient-meter {
-  max-height: 0;
-  margin-top: calc(var(--space-1) * -1);
-  opacity: 0;
+.transient:not([data-phase="expanded"]) .transient-card {
+  width: auto;
+  max-width: calc(100% - 16px);
+  height: 26px;
+  gap: 6px;
+  padding: 0 8px;
 }
 
-.transient[data-phase="collapsed"] .transient-card {
-  padding: 2px 8px;
-}
-
-.transient[data-phase="collapsed"] .transient-title {
+.transient:not([data-phase="expanded"]) .transient-title {
   font-size: var(--type-label-size);
   line-height: 1.2;
   letter-spacing: var(--type-label-tracking);
   font-weight: var(--type-label-weight);
 }
 
-.transient[data-phase="collapsed"] .transient-reading {
-  min-width: 44px;
+.transient:not([data-phase="expanded"]) .transient-sub,
+.transient:not([data-phase="expanded"]) .transient-meter {
+  display: none;
 }
 
-.transient[data-phase="collapsed"] .transient-well,
-.transient[data-phase="collapsed"] .transient-copy,
-.transient[data-phase="collapsed"] .transient-reading {
+.transient:not([data-phase="expanded"]) .transient-reading {
+  min-width: 0;
+}
+
+.transient:not([data-phase="expanded"]) .transient-well,
+.transient:not([data-phase="expanded"]) .transient-copy,
+.transient:not([data-phase="expanded"]) .transient-reading {
   transition-delay: 0s;
 }
 
@@ -3680,21 +3689,22 @@
   }
 
   /* §14 — transient states keep the cross-fade that says "something
-     happened" and drop the slide, scale, and battery climb. */
-  .transient-card {
-    transition:
-      opacity 180ms ease,
-      transform 0.01ms;
+     happened" and drop the unfold, slide, scale, and battery climb. */
+  .transient:not([data-leaving]) .transient-card {
+    animation: none;
+    transition: opacity 180ms ease;
   }
 
   @starting-style {
     .transient:not([data-leaving]) .transient-card {
-      transform: none;
+      opacity: 0;
     }
   }
 
   .transient[data-leaving] .transient-card {
-    transform: none;
+    animation: none;
+    opacity: 0;
+    transition: opacity 160ms ease;
   }
 
   .transient-meter .ss-meter__fill {
@@ -3705,12 +3715,8 @@
     transition-duration: 0.01ms;
   }
 
-  /* §14 — the connect ring and the content stagger stand down: the card, its
-     copy and the level all arrive together, and the level is drawn at once. */
-  .transient-ping {
-    display: none;
-  }
-
+  /* §14 — the content stagger stands down: the card and its copy arrive
+     together. */
   .transient-well,
   .transient-copy,
   .transient-reading {
