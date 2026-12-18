@@ -2,7 +2,16 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 
-import { createMockSnapshot, mockDaySheetState, mockUsageSettings } from "./mock";
+import {
+  createMockSnapshot,
+  mockDaySheetState,
+  mockSorterApply,
+  mockSorterScan,
+  mockSorterSettings,
+  mockSorterState,
+  mockSorterUndo,
+  mockUsageSettings,
+} from "./mock";
 import type {
   AppSnapshot,
   BluetoothState,
@@ -16,6 +25,12 @@ import type {
   PowerState,
   Settings,
   ShelfItem,
+  SorterApplyResult,
+  SorterHistoryRow,
+  SorterPlanRow,
+  SorterScanResult,
+  SorterSettings,
+  SorterState,
   SystemState,
   TodoItem,
   UsageSettings,
@@ -551,4 +566,58 @@ export async function onDragDrop(
     else if (event.payload.type === "drop") handlers.onDrop(event.payload.paths);
     else if (event.payload.type === "leave") handlers.onLeave();
   });
+}
+
+/* -- sorter --
+   Offline and rule-based: scan is preview-only, apply moves exactly the
+   rows the user checked, undo puts them back from SQLite history. */
+
+export async function sorterScan(folder: string): Promise<SorterScanResult> {
+  if (!isTauri) return mockSorterScan(folder);
+  return invoke<SorterScanResult>("sorter_scan", { folder });
+}
+
+export async function sorterApply(rows: SorterPlanRow[]): Promise<SorterApplyResult> {
+  if (!isTauri) return mockSorterApply(rows);
+  return invoke<SorterApplyResult>("sorter_apply", { rows });
+}
+
+export async function sorterUndo(opts: {
+  batchId?: string;
+  oldPath?: string;
+} = {}): Promise<string[]> {
+  if (!isTauri) return mockSorterUndo();
+  return invoke<string[]>("sorter_undo", {
+    batchId: opts.batchId ?? null,
+    oldPath: opts.oldPath ?? null,
+  });
+}
+
+export async function sorterHistory(): Promise<SorterHistoryRow[]> {
+  if (!isTauri) return [];
+  return invoke<SorterHistoryRow[]>("sorter_history");
+}
+
+export async function sorterState(): Promise<SorterState> {
+  if (!isTauri) return mockSorterState();
+  return invoke<SorterState>("sorter_state");
+}
+
+export async function sorterSettingsGet(): Promise<SorterSettings> {
+  if (!isTauri) return mockSorterSettings();
+  return invoke<SorterSettings>("sorter_settings_get");
+}
+
+export async function sorterSettingsSet(settings: SorterSettings): Promise<void> {
+  if (!isTauri) return;
+  await invoke("sorter_settings_set", { settings });
+}
+
+/** Open the standalone review window (Tauri), or the same route in a tab. */
+export async function sorterOpenReview(): Promise<void> {
+  if (!isTauri) {
+    window.open("?view=sorter-review", "_blank");
+    return;
+  }
+  await invoke("sorter_open_review");
 }

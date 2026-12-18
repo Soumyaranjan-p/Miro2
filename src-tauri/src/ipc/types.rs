@@ -186,8 +186,9 @@ pub struct AppSnapshot {
     pub volume: VolumeState,
 }
 
-const PAGES: [&str; 8] = [
-    "music", "widgets", "usage", "focus", "water", "shelf", "todo", "settings",
+const PAGES: [&str; 9] = [
+    "music", "widgets", "usage", "focus", "water", "shelf", "todo", "sorter",
+    "settings",
 ];
 
 /// The first snapshot the frontend asks for. The persisted state fills the

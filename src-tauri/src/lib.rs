@@ -15,6 +15,7 @@ mod ipc;
 mod lyrics;
 mod media;
 mod power;
+mod sorter;
 mod state;
 mod system;
 pub mod tiling;
@@ -116,6 +117,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .manage(app::notch::NotchRuntime::default())
         .manage(usage::UsageRuntime::default())
         .invoke_handler(tauri::generate_handler![
@@ -163,6 +165,14 @@ pub fn run() {
             ipc::commands::windows_list,
             ipc::commands::window_focus,
             ipc::commands::window_raise,
+            sorter::sorter_scan,
+            sorter::sorter_apply,
+            sorter::sorter_undo,
+            sorter::sorter_history,
+            sorter::sorter_state,
+            sorter::sorter_settings_get,
+            sorter::sorter_settings_set,
+            sorter::sorter_open_review,
         ])
         .setup(|app| {
             // Persisted state first: the focus thread presets its timer from

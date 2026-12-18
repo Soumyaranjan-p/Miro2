@@ -1,5 +1,6 @@
 import {
   AlignLeft,
+  ArrowRight,
   Captions,
   BatteryCharging,
   Check,
@@ -11,6 +12,7 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  FolderTree,
   Gauge,
   HardDrive,
   Headphones,
@@ -63,6 +65,8 @@ export const WaterIcon = miroIcon(Droplet);
 export const ShelfIcon = miroIcon(FolderOpen);
 export const LayoutsIcon = miroIcon(PanelsTopLeft);
 export const TodoIcon = miroIcon(ListTodo);
+export const SorterIcon = miroIcon(FolderTree);
+export const ArrowRightIcon = miroIcon(ArrowRight);
 export const SystemIcon = miroIcon(Cpu);
 export const SettingsIcon = miroIcon(Settings2);
 

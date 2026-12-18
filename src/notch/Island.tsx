@@ -27,6 +27,7 @@ import {
   PlayIcon,
   PreviousIcon,
   SettingsIcon,
+  SorterIcon,
   SystemIcon,
   TodoIcon,
   UsageIcon,
@@ -39,6 +40,7 @@ import {
 import { FocusPage } from "./pages/FocusPage";
 import { LyricsPage } from "./pages/LyricsPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { SorterPage } from "./pages/SorterPage";
 import { LayoutChooser } from "../layout/LayoutChooser";
 import { SystemPage } from "./pages/SystemPage";
 import { TodoPage } from "./pages/TodoPage";
@@ -70,6 +72,7 @@ const PAGE_ICONS: Record<PageId, ComponentType<LucideProps>> = {
   water: WaterIcon,
   shelf: LayoutsIcon,
   todo: TodoIcon,
+  sorter: SorterIcon,
   system: SystemIcon,
   settings: SettingsIcon,
 };
@@ -98,6 +101,8 @@ function IslandPageView({
       return <LayoutChooser embed />;
     case "todo":
       return <TodoPage />;
+    case "sorter":
+      return <SorterPage />;
     case "system":
       return <SystemPage />;
     case "settings":

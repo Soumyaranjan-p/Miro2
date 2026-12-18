@@ -5,6 +5,11 @@ import type {
   DaySheetSettings,
   DaySheetState,
   PowerState,
+  SorterApplyResult,
+  SorterPlanRow,
+  SorterScanResult,
+  SorterSettings,
+  SorterState,
   SystemState,
   UsageSettings,
   UsageState,
@@ -416,4 +421,119 @@ export function mockDaySheetState(
     consistencyDays: [true, true, false, true, true, true, true],
   };
   return { settings, card };
+}
+
+/* -- Sorter preview (browser only) --
+   A fake Downloads folder with ten documents, so the Sorter page and the
+   review window can be judged in a browser tab. Apply/undo mutate this
+   in-memory plan only; no real path is ever touched outside Tauri. */
+
+const MOCK_ROOT = "C:\\Users\\Demo\\Downloads";
+
+function mockRow(
+  oldName: string,
+  newName: string,
+  folder: string,
+  docType: string,
+  confidence: number,
+  extra: Partial<SorterPlanRow> = {},
+): SorterPlanRow {
+  const oldPath = `${MOCK_ROOT}\\${oldName}`;
+  return {
+    id: oldPath,
+    oldPath,
+    oldName,
+    newName,
+    folder,
+    destFolder: `${MOCK_ROOT}\\${folder}`,
+    destPath: `${MOCK_ROOT}\\${folder}\\${newName}`,
+    docType,
+    confidence,
+    needsReview: confidence < 0.6,
+    isDuplicate: false,
+    duplicateOf: null,
+    sizeBytes: 48_000,
+    modifiedMs: BASE,
+    reason: `${docType} (${Math.round(confidence * 100)}%)`,
+    ...extra,
+  };
+}
+
+function mockPlan(): SorterPlanRow[] {
+  return [
+    mockRow("aws-invoice.pdf", "Amazon - Invoice - $1234.00 - 2025-01-12.pdf", "Invoices", "Invoice", 0.9),
+    mockRow("statement-jan.pdf", "HDFC Bank - Bank Statement - 2025-01-31.pdf", "Bank Statements", "Bank Statement", 0.75),
+    mockRow("boarding-pass.pdf", "IndiGo - Travel Ticket - 2025-02-03.pdf", "Travel", "Travel Ticket", 0.9),
+    mockRow("Screenshot 2025-01-01.png", "Screenshot - 2025-01-01.png", "Screenshots", "Screenshot", 0.9),
+    mockRow("setup.msi", "setup.msi", "Installers", "Installer", 0.95),
+    mockRow("receipt-cafe.pdf", "Cafe Mocha - Receipt - $18.50 - 2025-01-20.pdf", "Receipts", "Receipt", 0.75),
+    mockRow("jane-resume.pdf", "Resume - 2024-11-02.pdf", "Resumes", "Resume", 0.75),
+    mockRow("copy-of-receipt.pdf", "copy-of-receipt.pdf", "Duplicates", "Receipt", 0.75, {
+      isDuplicate: true,
+      duplicateOf: `${MOCK_ROOT}\\receipt-cafe.pdf`,
+      reason: "Exact duplicate of an earlier file",
+    }),
+    mockRow("IMG_4021.jpg", "IMG_4021.jpg", "Other", "Other", 0.3, {
+      needsReview: true,
+      reason: "Low confidence: kept the original name for your review",
+    }),
+    mockRow("scan0001.pdf", "scan0001.pdf", "Other", "Other", 0.4, {
+      needsReview: true,
+      reason: "Low confidence: kept the original name for your review",
+    }),
+  ];
+}
+
+let mockSorterRows: SorterPlanRow[] | null = null;
+let mockSorterBatch: string | null = null;
+let mockSorterFolder: string | null = null;
+let mockNeedsReview: SorterPlanRow[] = [];
+
+export function mockSorterScan(folder: string): SorterScanResult {
+  mockSorterFolder = folder;
+  mockSorterRows = mockPlan();
+  mockNeedsReview = mockSorterRows.filter((r) => r.needsReview);
+  return {
+    folder,
+    rows: mockSorterRows,
+    skipped: 3,
+    needsReview: mockNeedsReview.length,
+  };
+}
+
+export function mockSorterApply(rows: SorterPlanRow[]): SorterApplyResult {
+  mockSorterBatch = `b${Date.now()}`;
+  const movedPaths = new Set(rows.map((r) => r.oldPath));
+  mockSorterRows = (mockSorterRows ?? mockPlan()).filter((r) => !movedPaths.has(r.oldPath));
+  mockNeedsReview = mockNeedsReview.filter((r) => !movedPaths.has(r.oldPath));
+  return { batchId: mockSorterBatch, moved: rows, errors: [] };
+}
+
+export function mockSorterUndo(): string[] {
+  // Preview only: restoring the full plan reads as a complete undo.
+  mockSorterRows = mockPlan();
+  mockNeedsReview = mockSorterRows.filter((r) => r.needsReview);
+  mockSorterBatch = null;
+  return [];
+}
+
+export function mockSorterState(): SorterState {
+  return {
+    folder: mockSorterFolder ?? MOCK_ROOT,
+    autoSort: false,
+    watchedFolders: mockSorterFolder ? [mockSorterFolder] : [],
+    lastBatchId: mockSorterBatch,
+    lastBatchCount: mockSorterBatch ? 3 : 0,
+    totalMoved: mockSorterBatch ? 3 : 0,
+    needsReview: mockNeedsReview,
+  };
+}
+
+export function mockSorterSettings(): SorterSettings {
+  return {
+    folder: mockSorterFolder ?? MOCK_ROOT,
+    companies: [],
+    autoSort: false,
+    watchedFolders: [],
+  };
 }

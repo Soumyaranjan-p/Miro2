@@ -7,6 +7,7 @@ export type PageId =
   | "water"
   | "shelf"
   | "todo"
+  | "sorter"
   | "system"
   | "settings";
 
@@ -216,6 +217,67 @@ export interface TokenEntry {
   output: number;
   cached: number;
   total: number;
+}
+
+/** One planned move in a scan preview. Mirrors `PlanRow` in sorter/mod.rs. */
+export interface SorterPlanRow {
+  id: string;
+  oldPath: string;
+  oldName: string;
+  newName: string;
+  folder: string;
+  destFolder: string;
+  destPath: string;
+  docType: string;
+  confidence: number;
+  needsReview: boolean;
+  isDuplicate: boolean;
+  duplicateOf: string | null;
+  sizeBytes: number;
+  modifiedMs: number;
+  reason: string;
+}
+
+export interface SorterScanResult {
+  folder: string;
+  rows: SorterPlanRow[];
+  skipped: number;
+  needsReview: number;
+}
+
+export interface SorterApplyResult {
+  batchId: string;
+  moved: SorterPlanRow[];
+  errors: string[];
+}
+
+export interface SorterHistoryRow {
+  id: number;
+  batchId: string;
+  oldPath: string;
+  newPath: string;
+  folder: string;
+  docType: string;
+  kind: string;
+  tsMs: number;
+  undone: boolean;
+}
+
+export interface SorterState {
+  folder: string | null;
+  autoSort: boolean;
+  watchedFolders: string[];
+  lastBatchId: string | null;
+  lastBatchCount: number;
+  totalMoved: number;
+  needsReview: SorterPlanRow[];
+}
+
+export interface SorterSettings {
+  folder: string | null;
+  companies: string[];
+  autoSort: boolean;
+  watchedFolders: string[];
 }
 
 /** One agent and model line on the Day Sheet card. */

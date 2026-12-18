@@ -4066,3 +4066,138 @@
     transition: none;
   }
 }
+
+/* -------------------------------------------------------------- sorter */
+
+/* Sorter page: fits the 126px island strip in four rows (title, folder,
+   status, actions). Reason: the notch is a glance surface, so the page
+   carries only the decision to scan; the row-by-row review lives in its
+   own window where names have room to be read. */
+.sorter-page {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 0 0;
+  min-height: 0;
+  color: var(--i-text);
+}
+
+.sorter-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.sorter-head-icon {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: rgb(48 209 88 / 0.16);
+  color: var(--i-accent);
+}
+
+.sorter-title {
+  color: var(--i-text);
+}
+
+.sorter-head-meta {
+  margin-left: auto;
+  color: var(--i-dim);
+}
+
+.sorter-folder-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.sorter-folder-name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--type-body-size);
+  font-weight: var(--type-body-weight);
+  color: var(--i-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sorter-status {
+  color: var(--i-dim);
+  min-height: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sorter-status-error {
+  color: rgb(var(--danger));
+}
+
+.sorter-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.sorter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: rgb(255 255 255 / 0.08);
+  color: var(--i-text);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  cursor: pointer;
+  transition:
+    background-color 140ms ease-out,
+    transform 100ms ease-out;
+}
+
+.sorter-btn:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.14);
+}
+
+.sorter-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.sorter-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.sorter-btn-primary {
+  background: var(--i-accent);
+  color: #0b1117;
+}
+
+.sorter-btn-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--i-accent), #fff 12%);
+}
+
+.sorter-btn-quiet {
+  background: transparent;
+  color: var(--i-dim);
+}
+
+.sorter-btn-quiet:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.08);
+  color: var(--i-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sorter-btn {
+    transition: none;
+  }
+}
