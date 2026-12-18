@@ -174,6 +174,9 @@ pub fn run() {
             sorter::sorter_settings_set,
             sorter::sorter_open_review,
             sorter::watcher::sorter_watcher_set,
+            sorter::sorter_cleanup_scan,
+            sorter::sorter_rules_get,
+            sorter::sorter_rules_set,
         ])
         .setup(|app| {
             // Persisted state first: the focus thread presets its timer from

@@ -101,6 +101,7 @@ pub fn process_file(
     root: &Path,
     path: &Path,
     companies: &[String],
+    user_rules: &[super::rules::UserRule],
     db: &Path,
 ) -> Result<ProcessOutcome, String> {
     if is_temp_download(path) {
@@ -126,7 +127,7 @@ pub fn process_file(
     if is_locked(path) {
         return Ok(ProcessOutcome::Skipped("locked".into()));
     }
-    let Some(row) = plan_single(root, path, companies) else {
+    let Some(row) = plan_single(root, path, companies, user_rules) else {
         return Ok(ProcessOutcome::Skipped("no plan".into()));
     };
     let conn = history::open(db)?;
@@ -246,7 +247,7 @@ fn run(app: AppHandle, folders: Vec<PathBuf>) {
             let Some(db) = history::db_path(&app) else {
                 continue;
             };
-            match process_file(&root, &path, &settings.companies, &db) {
+            match process_file(&root, &path, &settings.companies, &settings.rules, &db) {
                 Ok(ProcessOutcome::Moved(row, batch_id)) => emit_sorted(&app, &row, &batch_id),
                 Ok(_) => {}
                 Err(e) => eprintln!("[sorter] auto-sort failed for {}: {e}", path.display()),
@@ -337,7 +338,7 @@ mod tests {
         f.write_all(b"Amazon\nTax Invoice\nTotal: $10.00\n12/01/2025").unwrap();
         drop(f);
         let db = root.join("h.sqlite3");
-        match process_file(&root, &file, &[], &db).unwrap() {
+        match process_file(&root, &file, &[], &[], &db).unwrap() {
             ProcessOutcome::Moved(row, _) => {
                 assert!(Path::new(&row.dest_path).exists());
                 assert!(!file.exists());
@@ -356,7 +357,7 @@ mod tests {
         let file = root.join("mystery.bin");
         std::fs::write(&file, "unreadable thoughts").unwrap();
         let db = root.join("h.sqlite3");
-        match process_file(&root, &file, &[], &db).unwrap() {
+        match process_file(&root, &file, &[], &[], &db).unwrap() {
             ProcessOutcome::NeedsReview(_) => {}
             ProcessOutcome::Moved(_, _) => panic!("low confidence must not auto-move"),
             ProcessOutcome::Skipped(why) => panic!("expected needs-review, got skip: {why}"),

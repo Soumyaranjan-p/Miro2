@@ -205,6 +205,15 @@ export function SorterPage() {
         <button
           type="button"
           className="sorter-btn sorter-btn-quiet"
+          disabled={!folder || busy}
+          onClick={() => void sorterOpenReview("cleanup")}
+          aria-label="Open Clean Up in the review window"
+        >
+          Clean up
+        </button>
+        <button
+          type="button"
+          className="sorter-btn sorter-btn-quiet"
           disabled={!canUndo || busy}
           onClick={() => void undoLast()}
           aria-label="Undo the last sort batch"

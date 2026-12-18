@@ -8,6 +8,7 @@ pub mod extract;
 pub mod history;
 pub mod mover;
 pub mod namer;
+pub mod rules;
 pub mod watcher;
 
 use std::collections::HashSet;
@@ -51,6 +52,9 @@ pub struct SorterSettings {
     pub auto_sort: bool,
     /// Phase 2: folders the watcher watches.
     pub watched_folders: Vec<String>,
+    /// Phase 3: user rules, applied before the built-in classifier.
+    #[serde(default)]
+    pub rules: Vec<rules::UserRule>,
 }
 
 impl Default for SorterSettings {
@@ -60,6 +64,7 @@ impl Default for SorterSettings {
             companies: Vec::new(),
             auto_sort: false,
             watched_folders: Vec::new(),
+            rules: Vec::new(),
         }
     }
 }
@@ -118,6 +123,13 @@ pub struct PlanRow {
     pub size_bytes: u64,
     pub modified_ms: u64,
     pub reason: String,
+    /// "sort" (manual/auto sort) or "cleanup" (Phase 3 review-folder move).
+    #[serde(default = "default_kind")]
+    pub kind: String,
+}
+
+fn default_kind() -> String {
+    "sort".to_string()
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -276,7 +288,7 @@ fn collect_files(root: &Path, now: SystemTime) -> (Vec<PathBuf>, usize) {
 /// Build a preview plan for `folder`. Purely read-only: nothing is created,
 /// moved or renamed. This is the Phase 1 safety contract, covered by tests.
 pub fn scan(folder: &str, companies: &[String]) -> Result<ScanResult, String> {
-    scan_at(folder, companies, SystemTime::now())
+    scan_at(folder, companies, &[], SystemTime::now())
 }
 
 /// Scan as if `now` were the current time (tests backdate by passing a
@@ -284,6 +296,7 @@ pub fn scan(folder: &str, companies: &[String]) -> Result<ScanResult, String> {
 pub fn scan_at(
     folder: &str,
     companies: &[String],
+    user_rules: &[rules::UserRule],
     now: SystemTime,
 ) -> Result<ScanResult, String> {
     let root = Path::new(folder);
@@ -318,12 +331,44 @@ pub fn scan_at(
         let duplicate_of = duplicates.get(path).cloned();
         let is_duplicate = duplicate_of.is_some();
 
+        let meta = std::fs::metadata(path).ok();
+        let modified_ms = meta
+            .as_ref()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        // User rules run before the built-in folder is trusted (but exact
+        // duplicates still go to Duplicates: content wins over words).
+        let rule_match = if is_duplicate {
+            None
+        } else {
+            rules::apply_rules(
+                user_rules,
+                &file_name,
+                text.as_deref(),
+                c.doc_type,
+                c.date.as_deref(),
+                c.sender.as_deref(),
+                modified_ms,
+            )
+        };
         let folder_label = if is_duplicate {
             "Duplicates".to_string()
+        } else if let Some(m) = &rule_match {
+            m.rel_path.replace('/', " / ")
         } else {
             c.doc_type.folder().to_string()
         };
-        let dest_dir = root_abs.join(&folder_label);
+        let dest_dir = if let Some(m) = &rule_match {
+            let mut dir = root_abs.clone();
+            for part in m.rel_path.split('/') {
+                dir = dir.join(part);
+            }
+            dir
+        } else {
+            root_abs.join(&folder_label)
+        };
         let proposed = if is_duplicate {
             namer::ProposedName {
                 name: file_name.clone(),
@@ -342,18 +387,21 @@ pub fn scan_at(
         };
         let dest_path = mover::unique_path(&dest_dir, &proposed.name, &claimed);
         claimed.insert(dest_path.clone());
-        let needs_review = proposed.needs_review || c.confidence < classify::LOW_CONFIDENCE;
+        let needs_review = rule_match.is_none()
+            && (proposed.needs_review || c.confidence < classify::LOW_CONFIDENCE);
         if needs_review {
             needs_review_count += 1;
         }
+        let confidence = if rule_match.is_some() { 0.9 } else { c.confidence };
         let reason = if is_duplicate {
             "Exact duplicate of an earlier file".to_string()
+        } else if let Some(m) = &rule_match {
+            m.reason.clone()
         } else if needs_review {
             "Low confidence: kept the original name for your review".to_string()
         } else {
             format!("{} ({:.0}%)", c.doc_type.label(), c.confidence * 100.0)
         };
-        let meta = std::fs::metadata(path).ok();
         rows.push(PlanRow {
             id: path.to_string_lossy().into_owned(),
             old_path: path.to_string_lossy().into_owned(),
@@ -366,17 +414,14 @@ pub fn scan_at(
             dest_folder: dest_dir.to_string_lossy().into_owned(),
             dest_path: dest_path.to_string_lossy().into_owned(),
             doc_type: c.doc_type.as_str().to_string(),
-            confidence: c.confidence,
+            confidence,
             needs_review,
             is_duplicate,
             duplicate_of,
             size_bytes: meta.as_ref().map(|m| m.len()).unwrap_or(0),
-            modified_ms: meta
-                .and_then(|m| m.modified().ok())
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0),
+            modified_ms,
             reason,
+            kind: "sort".to_string(),
         });
     }
 
@@ -390,7 +435,12 @@ pub fn scan_at(
 
 /// Plan one file against `root` (Phase 2 watcher path). Duplicate when a
 /// sibling in the same folder has identical content.
-pub fn plan_single(root: &Path, path: &Path, companies: &[String]) -> Option<PlanRow> {
+pub fn plan_single(
+    root: &Path,
+    path: &Path,
+    companies: &[String],
+    user_rules: &[rules::UserRule],
+) -> Option<PlanRow> {
     let file_name = path.file_name()?.to_string_lossy().into_owned();
     let text = extract::extract_text(path);
     let c = classify::classify(&file_name, text.as_deref(), companies);
@@ -414,12 +464,41 @@ pub fn plan_single(root: &Path, path: &Path, companies: &[String]) -> Option<Pla
         }
     }
     let is_duplicate = duplicate_of.is_some();
+    let modified_ms = std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let rule_match = if is_duplicate {
+        None
+    } else {
+        rules::apply_rules(
+            user_rules,
+            &file_name,
+            text.as_deref(),
+            c.doc_type,
+            c.date.as_deref(),
+            c.sender.as_deref(),
+            modified_ms,
+        )
+    };
     let folder_label = if is_duplicate {
         "Duplicates".to_string()
+    } else if let Some(m) = &rule_match {
+        m.rel_path.replace('/', " / ")
     } else {
         c.doc_type.folder().to_string()
     };
-    let dest_dir = root.join(&folder_label);
+    let dest_dir = if let Some(m) = &rule_match {
+        let mut dir = root.to_path_buf();
+        for part in m.rel_path.split('/') {
+            dir = dir.join(part);
+        }
+        dir
+    } else {
+        root.join(&folder_label)
+    };
     let proposed = if is_duplicate {
         namer::ProposedName { name: file_name.clone(), needs_review: false }
     } else {
@@ -434,8 +513,9 @@ pub fn plan_single(root: &Path, path: &Path, companies: &[String]) -> Option<Pla
         )
     };
     let dest_path = mover::unique_path(&dest_dir, &proposed.name, &HashSet::new());
-    let needs_review = proposed.needs_review || c.confidence < classify::LOW_CONFIDENCE;
-    let meta = std::fs::metadata(path).ok();
+    let needs_review = rule_match.is_none()
+        && (proposed.needs_review || c.confidence < classify::LOW_CONFIDENCE);
+    let confidence = if rule_match.is_some() { 0.9 } else { c.confidence };
     Some(PlanRow {
         id: path.to_string_lossy().into_owned(),
         old_path: path.to_string_lossy().into_owned(),
@@ -448,18 +528,17 @@ pub fn plan_single(root: &Path, path: &Path, companies: &[String]) -> Option<Pla
         dest_folder: dest_dir.to_string_lossy().into_owned(),
         dest_path: dest_path.to_string_lossy().into_owned(),
         doc_type: c.doc_type.as_str().to_string(),
-        confidence: c.confidence,
+        confidence,
         needs_review,
         is_duplicate,
         duplicate_of,
         size_bytes: size,
-        modified_ms: meta
-            .and_then(|m| m.modified().ok())
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0),
+        modified_ms,
+        kind: "sort".to_string(),
         reason: if is_duplicate {
             "Exact duplicate of an earlier file".to_string()
+        } else if let Some(m) = &rule_match {
+            m.reason.clone()
         } else if needs_review {
             "Low confidence: kept the original name for your review".to_string()
         } else {
@@ -495,7 +574,7 @@ pub fn apply_rows(
                     &dest.to_string_lossy(),
                     &row.folder,
                     &row.doc_type,
-                    "sort",
+                    if row.kind.is_empty() { "sort" } else { &row.kind },
                     ts,
                 )?;
                 let mut done = row.clone();
@@ -551,6 +630,185 @@ pub fn undo_one_path(db: &Path, old_path: &str) -> Result<Vec<String>, String> {
     Ok(undo_records(&conn, vec![record]))
 }
 
+/* ── clean up (Phase 3) ── */
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanupGroup {
+    pub id: String,
+    pub label: String,
+    pub rows: Vec<PlanRow>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanupResult {
+    pub folder: String,
+    pub groups: Vec<CleanupGroup>,
+}
+
+#[derive(Clone, Debug)]
+struct RawFile {
+    path: PathBuf,
+    name: String,
+    size: u64,
+    modified_ms: u64,
+}
+
+fn is_screenshot_name(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    lower.contains("screenshot")
+        || lower.contains("screen shot")
+        || lower.contains("snip")
+        || lower.contains("screencapture")
+        || lower.contains("screen-capture")
+}
+
+const DAY_MS: u64 = 86_400_000;
+
+/// Group raw files into cleanup candidates. Each file lands in at most one
+/// group, in priority order: installers, old screenshots, untouched,
+/// largest. Pure over (name, size, modified) so thresholds are testable
+/// without touching real file times.
+fn categorize(raw: Vec<RawFile>, root: &Path, now_ms: u64) -> Vec<CleanupGroup> {
+    let dest_dir = root.join("Review for deletion");
+    let mut groups: Vec<CleanupGroup> = vec![
+        CleanupGroup { id: "installers".into(), label: "Installers you may have already run".into(), rows: Vec::new() },
+        CleanupGroup { id: "screenshots".into(), label: "Screenshots older than 30 days".into(), rows: Vec::new() },
+        CleanupGroup { id: "untouched".into(), label: "Not touched in 6 months".into(), rows: Vec::new() },
+        CleanupGroup { id: "largest".into(), label: "Largest files".into(), rows: Vec::new() },
+    ];
+    let make_row = |f: &RawFile, reason: String| PlanRow {
+        id: f.path.to_string_lossy().into_owned(),
+        old_path: f.path.to_string_lossy().into_owned(),
+        old_name: f.name.clone(),
+        new_name: f.name.clone(),
+        folder: "Review for deletion".to_string(),
+        dest_folder: dest_dir.to_string_lossy().into_owned(),
+        dest_path: dest_dir.join(&f.name).to_string_lossy().into_owned(),
+        doc_type: "cleanup".to_string(),
+        confidence: 1.0,
+        needs_review: false,
+        is_duplicate: false,
+        duplicate_of: None,
+        size_bytes: f.size,
+        modified_ms: f.modified_ms,
+        reason,
+        kind: "cleanup".to_string(),
+    };
+    let age_days = |f: &RawFile| -> u64 {
+        if now_ms > f.modified_ms {
+            (now_ms - f.modified_ms) / DAY_MS
+        } else {
+            0
+        }
+    };
+    let mut assigned: HashSet<PathBuf> = HashSet::new();
+    for f in &raw {
+        let ext = f
+            .path
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        let age = age_days(f);
+        if classify::is_installer_ext(&ext) && age > 7 {
+            groups[0].rows.push(make_row(f, format!("Installer, untouched for {age} days")));
+            assigned.insert(f.path.clone());
+        } else if is_screenshot_name(&f.name) && age > 30 {
+            groups[1].rows.push(make_row(f, format!("Screenshot from {age} days ago")));
+            assigned.insert(f.path.clone());
+        } else if age > 180 {
+            groups[2].rows.push(make_row(f, format!("Not touched in {} days", age)));
+            assigned.insert(f.path.clone());
+        }
+    }
+    let mut rest: Vec<&RawFile> = raw
+        .iter()
+        .filter(|f| !assigned.contains(&f.path) && f.size >= 10 * 1024 * 1024)
+        .collect();
+    rest.sort_by(|a, b| b.size.cmp(&a.size));
+    for f in rest.into_iter().take(10) {
+        groups[3].rows.push(make_row(f, format!("{} bytes", f.size)));
+    }
+    groups.retain(|g| !g.rows.is_empty());
+    groups
+}
+
+fn collect_cleanup_files(root: &Path, now: SystemTime) -> Vec<RawFile> {
+    let mut out = Vec::new();
+    let mut stack: Vec<(PathBuf, usize)> = vec![(root.to_path_buf(), 0)];
+    while let Some((dir, depth)) = stack.pop() {
+        if depth > 0 && has_marker(&dir) {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            if meta.is_dir() {
+                if name.starts_with('.') {
+                    continue;
+                }
+                if depth < MAX_DEPTH {
+                    stack.push((path, depth + 1));
+                }
+                continue;
+            }
+            if name.starts_with('.') || name.starts_with("~$") {
+                continue;
+            }
+            let ext = path
+                .extension()
+                .map(|e| e.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
+            if TEMP_EXTS.contains(&ext.as_str()) || modified_recently(&path, now) {
+                continue;
+            }
+            if out.len() >= 5000 {
+                return out;
+            }
+            out.push(RawFile {
+                modified_ms: meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0),
+                size: meta.len(),
+                path,
+                name,
+            });
+        }
+    }
+    out
+}
+
+pub fn scan_cleanup(folder: &str) -> Result<CleanupResult, String> {
+    scan_cleanup_at(folder, SystemTime::now())
+}
+
+pub fn scan_cleanup_at(folder: &str, now: SystemTime) -> Result<CleanupResult, String> {
+    let root = Path::new(folder);
+    if !root.is_dir() {
+        return Err(format!("{folder} is not a folder"));
+    }
+    let root_abs = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let raw = collect_cleanup_files(&root_abs, now);
+    let now_ms = now
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    Ok(CleanupResult {
+        folder: root_abs.to_string_lossy().into_owned(),
+        groups: categorize(raw, &root_abs, now_ms),
+    })
+}
+
 /* ── commands ── */
 
 fn db_for(app: &AppHandle) -> Result<PathBuf, String> {
@@ -562,7 +820,12 @@ pub fn sorter_scan(app: AppHandle, folder: String) -> Result<ScanResult, String>
     let mut settings = load_settings(&app);
     settings.folder = Some(folder.clone());
     let _ = save_settings(&app, &settings);
-    let result = scan(&folder, &settings.companies)?;
+    let result = scan_at(
+        &folder,
+        &settings.companies,
+        &settings.rules,
+        SystemTime::now(),
+    )?;
     if let Ok(db) = db_for(&app) {
         if let Ok(conn) = history::open(&db) {
             let review: Vec<history::NeedsReview> = result
@@ -675,6 +938,7 @@ pub fn sorter_state(app: AppHandle) -> Result<SorterState, String> {
                 size_bytes: 0,
                 modified_ms: 0,
                 reason: "Low confidence: left in place for your review".to_string(),
+                kind: "sort".to_string(),
                 old_path: r.old_path,
             }
         })
@@ -700,6 +964,30 @@ pub fn sorter_settings_set(
     app: AppHandle,
     settings: SorterSettings,
 ) -> Result<(), String> {
+    save_settings(&app, &settings)
+}
+
+#[tauri::command]
+pub fn sorter_cleanup_scan(app: AppHandle, folder: String) -> Result<CleanupResult, String> {
+    let _ = app;
+    scan_cleanup(&folder)
+}
+
+#[tauri::command]
+pub fn sorter_rules_get(app: AppHandle) -> Vec<rules::UserRule> {
+    load_settings(&app).rules
+}
+
+/// Save user rules. Invalid rules are rejected with a plain-language reason
+/// and nothing is written.
+#[tauri::command]
+pub fn sorter_rules_set(
+    app: AppHandle,
+    rules: Vec<rules::UserRule>,
+) -> Result<(), String> {
+    rules::validate_rules(&rules)?;
+    let mut settings = load_settings(&app);
+    settings.rules = rules;
     save_settings(&app, &settings)
 }
 
@@ -765,7 +1053,7 @@ mod tests {
             .flatten()
             .map(|e| e.file_name())
             .collect();
-        let result = scan_at(root.to_str().unwrap(), &[], SystemTime::now() + std::time::Duration::from_secs(120)).unwrap();
+        let result = scan_at(root.to_str().unwrap(), &[], &[], SystemTime::now() + std::time::Duration::from_secs(120)).unwrap();
         let after: Vec<_> = std::fs::read_dir(&root)
             .unwrap()
             .flatten()
@@ -786,7 +1074,7 @@ mod tests {
         let b = root.join("letter.txt");
         write_old(&a, "Amazon\nTax Invoice\nTotal: $10.00\n12/01/2025");
         write_old(&b, "Hello\nNo keywords here at all just a letter");
-        let plan = scan_at(root.to_str().unwrap(), &[], SystemTime::now() + std::time::Duration::from_secs(120)).unwrap();
+        let plan = scan_at(root.to_str().unwrap(), &[], &[], SystemTime::now() + std::time::Duration::from_secs(120)).unwrap();
         let db = root.join("history.sqlite3");
         let result = apply_rows(&db, &plan.rows).unwrap();
         assert!(result.errors.is_empty(), "{:?}", result.errors);
@@ -809,7 +1097,7 @@ mod tests {
         write_old(&proj.join("data.txt"), "Total $5 invoice");
         write_old(&root.join("setup.exe"), "MZ");
         write_old(&root.join("setup.msi"), "installer");
-        let plan = scan_at(root.to_str().unwrap(), &[], SystemTime::now() + std::time::Duration::from_secs(120)).unwrap();
+        let plan = scan_at(root.to_str().unwrap(), &[], &[], SystemTime::now() + std::time::Duration::from_secs(120)).unwrap();
         let names: Vec<&str> = plan.rows.iter().map(|r| r.old_name.as_str()).collect();
         assert!(!names.iter().any(|n| n.contains("data.txt")), "{names:?}");
         assert!(!names.contains(&"setup.exe"));
@@ -818,11 +1106,92 @@ mod tests {
     }
 
     #[test]
+    fn user_rule_precedence_in_scan() {
+        let root = temp_root("rule");
+        write_old(
+            &root.join("cafe-receipt.txt"),
+            "Cafe Mocha\nReceipt\nPayment received\nTotal $18.50\n20/01/2025",
+        );
+        let rule = rules::UserRule {
+            id: "r1".into(),
+            name: "Cafe receipts".into(),
+            keyword: "cafe".into(),
+            doc_type: String::new(),
+            folder: "Food".into(),
+            subfolder: "year".into(),
+        };
+        let plan = scan_at(
+            root.to_str().unwrap(),
+            &[],
+            &[rule],
+            SystemTime::now() + std::time::Duration::from_secs(120),
+        )
+        .unwrap();
+        assert_eq!(plan.rows.len(), 1);
+        assert_eq!(plan.rows[0].folder, "Food / 2025");
+        assert!(plan.rows[0].dest_path.contains("Food"), "{}", plan.rows[0].dest_path);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn cleanup_thresholds_and_review_move_undo() {
+        // Pure categorisation over synthetic ages (no real file times).
+        let now_ms = 200 * DAY_MS;
+        let raw = vec![
+            RawFile { path: PathBuf::from("old-installer.msi"), name: "old-installer.msi".into(), size: 100, modified_ms: now_ms - 40 * DAY_MS },
+            RawFile { path: PathBuf::from("new-installer.msi"), name: "new-installer.msi".into(), size: 100, modified_ms: now_ms - 2 * DAY_MS },
+            RawFile { path: PathBuf::from("Screenshot a.png"), name: "Screenshot a.png".into(), size: 100, modified_ms: now_ms - 31 * DAY_MS },
+            RawFile { path: PathBuf::from("Screenshot b.png"), name: "Screenshot b.png".into(), size: 100, modified_ms: now_ms - 10 * DAY_MS },
+            RawFile { path: PathBuf::from("ancient.txt"), name: "ancient.txt".into(), size: 100, modified_ms: now_ms - 181 * DAY_MS },
+            RawFile { path: PathBuf::from("recent.txt"), name: "recent.txt".into(), size: 100, modified_ms: now_ms - 5 * DAY_MS },
+            RawFile { path: PathBuf::from("huge.bin"), name: "huge.bin".into(), size: 50 * 1024 * 1024, modified_ms: now_ms - 1 * DAY_MS },
+        ];
+        let groups = categorize(raw, Path::new("root"), now_ms);
+        let by_id: std::collections::HashMap<&str, usize> =
+            groups.iter().map(|g| (g.id.as_str(), g.rows.len())).collect();
+        assert_eq!(by_id.get("installers"), Some(&1));
+        assert_eq!(by_id.get("screenshots"), Some(&1));
+        assert_eq!(by_id.get("untouched"), Some(&1));
+        assert_eq!(by_id.get("largest"), Some(&1));
+
+        // Moving a cleanup row to the review folder and undoing restores it.
+        let root = temp_root("cleanupmove");
+        let file = root.join("huge.bin");
+        write_old(&file, "payload");
+        let row = PlanRow {
+            id: file.to_string_lossy().into_owned(),
+            old_path: file.to_string_lossy().into_owned(),
+            old_name: "huge.bin".into(),
+            new_name: "huge.bin".into(),
+            folder: "Review for deletion".into(),
+            dest_folder: root.join("Review for deletion").to_string_lossy().into_owned(),
+            dest_path: root.join("Review for deletion/huge.bin").to_string_lossy().into_owned(),
+            doc_type: "cleanup".into(),
+            confidence: 1.0,
+            needs_review: false,
+            is_duplicate: false,
+            duplicate_of: None,
+            size_bytes: 7,
+            modified_ms: 0,
+            reason: "Largest files".into(),
+            kind: "cleanup".to_string(),
+        };
+        let db = root.join("h.sqlite3");
+        let result = apply_rows(&db, &[row]).unwrap();
+        assert_eq!(result.moved.len(), 1);
+        assert!(root.join("Review for deletion/huge.bin").exists());
+        let errors = undo_last(&db).unwrap();
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(file.exists(), "cleanup undo restored the file");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn duplicates_go_to_duplicates_folder() {
         let root = temp_root("dup");
         write_old(&root.join("one.txt"), "identical body");
         write_old(&root.join("two.txt"), "identical body");
-        let plan = scan_at(root.to_str().unwrap(), &[], SystemTime::now() + std::time::Duration::from_secs(120)).unwrap();
+        let plan = scan_at(root.to_str().unwrap(), &[], &[], SystemTime::now() + std::time::Duration::from_secs(120)).unwrap();
         let dups: Vec<_> = plan.rows.iter().filter(|r| r.is_duplicate).collect();
         assert_eq!(dups.len(), 1);
         assert_eq!(dups[0].folder, "Duplicates");

@@ -4,7 +4,10 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 
 import {
   createMockSnapshot,
+  mockCleanupScan,
   mockDaySheetState,
+  mockRulesGet,
+  mockRulesSet,
   mockSorterAuto,
   mockSorterApply,
   mockSorterScan,
@@ -25,6 +28,7 @@ import type {
   NotchState,
   PowerState,
   Settings,
+  CleanupResult,
   ShelfItem,
   SorterApplyResult,
   SorterAutoEvent,
@@ -33,6 +37,7 @@ import type {
   SorterScanResult,
   SorterSettings,
   SorterState,
+  UserRule,
   SystemState,
   TodoItem,
   UsageSettings,
@@ -616,12 +621,32 @@ export async function sorterSettingsSet(settings: SorterSettings): Promise<void>
 }
 
 /** Open the standalone review window (Tauri), or the same route in a tab. */
-export async function sorterOpenReview(): Promise<void> {
+export async function sorterOpenReview(tab?: "sort" | "cleanup" | "rules"): Promise<void> {
   if (!isTauri) {
-    window.open("?view=sorter-review", "_blank");
+    window.open(`?view=sorter-review${tab && tab !== "sort" ? `&tab=${tab}` : ""}`, "_blank");
     return;
   }
   await invoke("sorter_open_review");
+}
+
+export async function sorterCleanupScan(folder: string): Promise<CleanupResult> {
+  if (!isTauri) return mockCleanupScan(folder);
+  return invoke<CleanupResult>("sorter_cleanup_scan", { folder });
+}
+
+export async function sorterRulesGet(): Promise<UserRule[]> {
+  if (!isTauri) return mockRulesGet();
+  return invoke<UserRule[]>("sorter_rules_get");
+}
+
+/** Save user rules. The Rust side validates and rejects invalid rules with
+ *  a plain-language reason; nothing is written on rejection. */
+export async function sorterRulesSet(rules: UserRule[]): Promise<void> {
+  if (!isTauri) {
+    mockRulesSet(rules);
+    return;
+  }
+  await invoke("sorter_rules_set", { rules });
 }
 
 /** The Phase 2 watcher reports each auto-move here; the transient card

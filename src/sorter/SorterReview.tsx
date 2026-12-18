@@ -10,7 +10,16 @@ import {
 } from "../ipc/client";
 import type { SorterPlanRow } from "../ipc/types";
 import { ArrowRightIcon, CloseIcon, SorterIcon, UndoIcon } from "../ui/icons";
+import { CleanupView } from "./CleanupView";
+import { RulesView } from "./RulesView";
 import "./SorterReview.css";
+
+type ReviewTab = "sort" | "cleanup" | "rules";
+
+function initialTab(): ReviewTab {
+  const value = new URLSearchParams(window.location.search).get("tab");
+  return value === "cleanup" || value === "rules" ? value : "sort";
+}
 
 /**
  * Sorter review window (`?view=sorter-review`), opened like the layout
@@ -30,6 +39,7 @@ type Phase =
   | { kind: "error"; text: string };
 
 export function SorterReview() {
+  const [tab, setTab] = useState<ReviewTab>(() => initialTab());
   const [folder, setFolder] = useState<string | null>(null);
   const [rows, setRows] = useState<SorterPlanRow[]>([]);
   const [checked, setChecked] = useState<Set<string>>(new Set());
@@ -176,6 +186,33 @@ export function SorterReview() {
         </button>
       </header>
 
+      <nav className="sr-tabs" aria-label="Review sections">
+        {(
+          [
+            ["sort", "Sort"],
+            ["cleanup", "Clean Up"],
+            ["rules", "Rules"],
+          ] as [ReviewTab, string][]
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            className="sr-tab"
+            data-active={tab === id ? "true" : undefined}
+            aria-pressed={tab === id}
+            onClick={() => setTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      {tab === "cleanup" ? (
+        <CleanupView folder={folder} onNotice={setNotice} />
+      ) : tab === "rules" ? (
+        <RulesView folder={folder} onNotice={setNotice} />
+      ) : (
+        <>
       {notice && (
         <p className="sr-notice" role="status">
           {notice}
@@ -296,6 +333,8 @@ export function SorterReview() {
           Arrow keys move, Space toggles, Enter sorts.
         </span>
       </footer>
+        </>
+      )}
     </div>
   );
 }

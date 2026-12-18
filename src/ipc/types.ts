@@ -236,6 +236,31 @@ export interface SorterPlanRow {
   sizeBytes: number;
   modifiedMs: number;
   reason: string;
+  /** "sort" or "cleanup" (Phase 3 review-folder move). */
+  kind?: string;
+}
+
+export interface CleanupGroup {
+  id: string;
+  label: string;
+  rows: SorterPlanRow[];
+}
+
+export interface CleanupResult {
+  folder: string;
+  groups: CleanupGroup[];
+}
+
+export type RuleSubfolder = "none" | "year" | "month" | "sender";
+
+/** A plain-language user rule. Mirrors `UserRule` in sorter/rules.rs. */
+export interface UserRule {
+  id: string;
+  name: string;
+  keyword: string;
+  docType: string;
+  folder: string;
+  subfolder: RuleSubfolder;
 }
 
 export interface SorterScanResult {

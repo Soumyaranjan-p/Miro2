@@ -1,6 +1,7 @@
 import type {
   AppSnapshot,
   BluetoothState,
+  CleanupResult,
   DaySheetCard,
   DaySheetSettings,
   DaySheetState,
@@ -11,6 +12,7 @@ import type {
   SorterSettings,
   SorterState,
   SystemState,
+  UserRule,
   UsageSettings,
   UsageState,
   WifiState,
@@ -552,3 +554,64 @@ export const mockSorterAutoEvent = {
   folder: "Invoices",
   batchId: "b-preview",
 };
+
+/* -- Phase 3 preview: Clean Up groups and user rules -- */
+
+export function mockCleanupScan(folder: string): CleanupResult {
+  const base = mockPlan();
+  const toRow = (r: SorterPlanRow, reason: string): SorterPlanRow => ({
+    ...r,
+    folder: "Review for deletion",
+    destFolder: `${folder}\\Review for deletion`,
+    destPath: `${folder}\\Review for deletion\\${r.oldName}`,
+    newName: r.oldName,
+    kind: "cleanup",
+    reason,
+    modifiedMs: BASE - 200 * 86_400_000,
+  });
+  const old = toRow(base[4], "Installer, untouched for 200 days");
+  const shot = toRow(base[3], "Screenshot from 200 days ago");
+  const untouched = toRow(base[1], "Not touched in 200 days");
+  const large = { ...toRow(base[0], "51200000 bytes"), modifiedMs: BASE - 86_400_000, sizeBytes: 51_200_000 };
+  return {
+    folder,
+    groups: [
+      { id: "installers", label: "Installers you may have already run", rows: [old] },
+      { id: "screenshots", label: "Screenshots older than 30 days", rows: [shot] },
+      { id: "untouched", label: "Not touched in 6 months", rows: [untouched] },
+      { id: "largest", label: "Largest files", rows: [large] },
+    ],
+  };
+}
+
+let mockRules: UserRule[] = [
+  {
+    id: "r-mock-1",
+    name: "Cafe receipts",
+    keyword: "cafe",
+    docType: "",
+    folder: "Food Receipts",
+    subfolder: "month",
+  },
+];
+
+export function mockRulesGet(): UserRule[] {
+  return mockRules.map((r) => ({ ...r }));
+}
+
+export function mockRulesSet(rules: UserRule[]): void {
+  for (const rule of rules) {
+    const label = rule.name.trim() || "Unnamed rule";
+    if (!rule.keyword.trim() && !rule.docType.trim()) {
+      throw new Error(
+        `${label} needs something to match: give it a word to look for, or a document type.`,
+      );
+    }
+    if (!rule.folder.trim() || /[<>:"/\\|?*]/.test(rule.folder)) {
+      throw new Error(
+        `${label} has an unusable folder name "${rule.folder}". Folder names cannot contain < > : " / \\ | ? * or end with a dot or space.`,
+      );
+    }
+  }
+  mockRules = rules.map((r) => ({ ...r }));
+}
