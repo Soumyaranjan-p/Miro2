@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 pub const CATEGORY_FOLDERS: &[&str] = &[
     "Invoices",
@@ -993,29 +993,42 @@ pub fn sorter_rules_set(
 
 /// Open (or focus) the standalone review window, the same pattern as the
 /// layout chooser's `?view=layout` window.
+///
+/// The window is declared in `tauri.conf.json` (created hidden at startup,
+/// the same path the notch window takes) because creating it at click time
+/// with `WebviewWindowBuilder` left it stuck at `about:blank`: its
+/// `build()` waited for a navigation that never finished, so the user got
+/// a blank white window and the invoke never returned. Showing the
+/// pre-created window works in both dev and the bundled asset server; an
+/// event asks the mounted page to switch tab and rescan from disk.
 #[tauri::command]
-pub fn sorter_open_review(app: AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window("sorter-review") {
-        let _ = window.show();
-        let _ = window.set_focus();
-        return Ok(());
-    }
-    let window = tauri::WebviewWindowBuilder::new(
-        &app,
-        "sorter-review",
-        tauri::WebviewUrl::App("index.html?view=sorter-review".into()),
-    )
-    .title("Miro Sorter")
-    .inner_size(680.0, 560.0)
-    .min_inner_size(480.0, 360.0)
-    .center()
-    .decorations(true)
-    .resizable(true)
-    .build()
-    .map_err(|e| e.to_string())?;
+pub fn sorter_open_review(app: AppHandle, tab: Option<String>) -> Result<(), String> {
+    let tab = match tab.as_deref() {
+        Some("cleanup") => "cleanup",
+        Some("rules") => "rules",
+        _ => "sort",
+    };
+    let window = app
+        .get_webview_window("sorter-review")
+        .ok_or_else(|| "review window is not available".to_string())?;
+    // The window loads the review route once at startup, so it may be
+    // showing an older folder or batch. Tell the mounted page which tab to
+    // show and let it rescan from disk before revealing the window.
+    window
+        .emit("sorter:open-review", tab)
+        .map_err(|e| e.to_string())?;
     let _ = window.show();
     let _ = window.set_focus();
     Ok(())
+}
+
+/// Hide the review window without destroying it, so the next Review click
+/// can reuse it. In-app button and the native close box both land here.
+#[tauri::command]
+pub fn sorter_close_review(app: AppHandle) {
+    if let Some(window) = app.get_webview_window("sorter-review") {
+        let _ = window.hide();
+    }
 }
 
 #[cfg(test)]

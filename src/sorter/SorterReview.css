@@ -3,6 +3,12 @@
    language (near-black surface, one green accent, SF Pro) rather than
    inventing a second interface. */
 
+/* The review route paints html dark from an inline script in index.html;
+   this keeps the body dark once the React root has mounted. */
+body:has(.sr-root) {
+  background: #0a0a0b;
+}
+
 .sr-root {
   display: flex;
   flex-direction: column;

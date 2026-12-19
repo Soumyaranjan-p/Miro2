@@ -620,13 +620,21 @@ export async function sorterSettingsSet(settings: SorterSettings): Promise<void>
   await invoke("sorter_settings_set", { settings });
 }
 
+export async function sorterCloseReview(): Promise<void> {
+  if (!isTauri) {
+    window.close();
+    return;
+  }
+  await invoke("sorter_close_review");
+}
+
 /** Open the standalone review window (Tauri), or the same route in a tab. */
 export async function sorterOpenReview(tab?: "sort" | "cleanup" | "rules"): Promise<void> {
   if (!isTauri) {
     window.open(`?view=sorter-review${tab && tab !== "sort" ? `&tab=${tab}` : ""}`, "_blank");
     return;
   }
-  await invoke("sorter_open_review");
+  await invoke("sorter_open_review", { tab: tab ?? null });
 }
 
 export async function sorterCleanupScan(folder: string): Promise<CleanupResult> {
@@ -656,6 +664,17 @@ export function onSorterAutoSorted(
 ): Promise<UnlistenFn> {
   if (!isTauri) return Promise.resolve(() => {});
   return listen<SorterAutoEvent>("sorter:auto-sorted", (event) => handler(event.payload));
+}
+
+/** The review window is created once at startup; opening it emits this so
+ *  the mounted page switches to the requested tab and rescans from disk. */
+export function onSorterReviewOpen(
+  handler: (tab: "sort" | "cleanup" | "rules") => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return Promise.resolve(() => {});
+  return listen<"sort" | "cleanup" | "rules">("sorter:open-review", (event) =>
+    handler(event.payload),
+  );
 }
 
 /** Turn the watcher on/off and set its folders. Persists both sides. */

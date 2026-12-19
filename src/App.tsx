@@ -2,6 +2,7 @@ import { NotchProvider } from "./app/model";
 import Notch from "./notch/Notch";
 import { LayoutChooser } from "./layout/LayoutChooser";
 import { SorterReview } from "./sorter/SorterReview";
+import { ErrorBoundary } from "./sorter/ErrorBoundary";
 import { useUpdater } from "./hooks/useUpdater";
 
 function MiroApp() {
@@ -22,7 +23,11 @@ export default function App() {
   }
 
   if (params.get("view") === "sorter-review") {
-    return <SorterReview />;
+    return (
+      <ErrorBoundary>
+        <SorterReview />
+      </ErrorBoundary>
+    );
   }
 
   return <MiroApp />;

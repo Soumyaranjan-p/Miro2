@@ -8,6 +8,13 @@
     <link rel="apple-touch-icon" href="/pfp.png" />
     <meta property="og:image" content="/pfp.png" />
     <title>Miro</title>
+    <script>
+      // Standalone window (Sorter review): paint dark before CSS/JS loads
+      // so the first frame is never a white flash. The notch stays transparent.
+      if (new URLSearchParams(location.search).get("view") === "sorter-review") {
+        document.documentElement.style.background = "#0a0a0b";
+      }
+    </script>
   </head>
 
   <body>

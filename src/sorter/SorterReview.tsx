@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import {
   isTauri,
+  onSorterReviewOpen,
   sorterApply,
+  sorterCloseReview,
   sorterScan,
   sorterState,
   sorterUndo,
@@ -73,6 +74,27 @@ export function SorterReview() {
     void load();
   }, [load]);
 
+  // In Tauri the window loads this route once at startup and is reused;
+  // each Review / Clean up click emits this event so the page switches tab
+  // and re-reads the folder from disk instead of showing a stale scan.
+  useEffect(() => {
+    if (!isTauri) return;
+    let cancelled = false;
+    let stop: (() => void) | null = null;
+    void onSorterReviewOpen((nextTab) => {
+      setTab(nextTab);
+      setNotice(null);
+      void load();
+    }).then((unlisten) => {
+      if (cancelled) unlisten();
+      else stop = unlisten;
+    });
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }, [load]);
+
   const selected = rows.filter((r) => checked.has(r.id));
 
   const toggle = (id: string) => {
@@ -127,8 +149,11 @@ export function SorterReview() {
 
   const close = async () => {
     if (isTauri) {
+      // The window is created once at startup (tauri.conf.json) and
+      // reused, so closing hides it instead of destroying it; the
+      // native close box is intercepted on the Rust side the same way.
       try {
-        await getCurrentWindow().close();
+        await sorterCloseReview();
         return;
       } catch {
         // Fall through to the browser close below.

@@ -120,6 +120,17 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(app::notch::NotchRuntime::default())
         .manage(usage::UsageRuntime::default())
+        // The sorter review window is created once (tauri.conf.json) and
+        // reused: its close button hides it instead of destroying it, so
+        // Review always has a window to show.
+        .on_window_event(|window, event| {
+            if window.label() == "sorter-review"
+                && let tauri::WindowEvent::CloseRequested { api, .. } = event
+            {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             ipc::commands::notch_state,
             ipc::commands::notch_expand,
@@ -173,6 +184,7 @@ pub fn run() {
             sorter::sorter_settings_get,
             sorter::sorter_settings_set,
             sorter::sorter_open_review,
+            sorter::sorter_close_review,
             sorter::watcher::sorter_watcher_set,
             sorter::sorter_cleanup_scan,
             sorter::sorter_rules_get,

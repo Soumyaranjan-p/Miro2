@@ -31,6 +31,23 @@
         "closable": false,
         "focus": false,
         "shadow": false
+      },
+      {
+        "label": "sorter-review",
+        "title": "Miro Sorter",
+        "url": "index.html?view=sorter-review",
+        "width": 680,
+        "height": 560,
+        "minWidth": 480,
+        "minHeight": 360,
+        "center": true,
+        "visible": false,
+        "transparent": false,
+        "decorations": true,
+        "resizable": true,
+        "focus": false,
+        "closable": true,
+        "shadow": true
       }
     ],
     "security": {
