@@ -499,4 +499,10 @@ mod tests {
         );
         assert_eq!(c.sender.as_deref(), Some("Acme Widgets Ltd"));
     }
+
+    #[test]
+    fn utf8_date_edge_does_not_panic() {
+        let r = std::panic::catch_unwind(|| extract_date("2025-01-1\u{20B9}"));
+        assert!(r.is_ok(), "extract_date panicked on UTF-8 boundary");
+    }
 }

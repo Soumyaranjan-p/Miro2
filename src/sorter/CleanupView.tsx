@@ -56,9 +56,9 @@ export function CleanupView({
     try {
       const scanned = await sorterCleanupScan(folder);
       setResult(scanned);
-      setChecked(
-        new Set(scanned.groups.flatMap((g) => g.rows.map((r) => r.id))),
-      );
+      // Nothing starts checked: moving files to the review folder is opt-in,
+      // so a glance never becomes a bulk move by accident.
+      setChecked(new Set());
     } catch (e) {
       setError(String(e));
     } finally {
@@ -77,6 +77,18 @@ export function CleanupView({
       else next.add(id);
       return next;
     });
+
+  const toggleGroup = (ids: string[]) => {
+    setChecked((current) => {
+      const next = new Set(current);
+      const allChecked = ids.every((id) => next.has(id));
+      for (const id of ids) {
+        if (allChecked) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
+  };
 
   const selected: SorterPlanRow[] = (result?.groups ?? []).flatMap((g) =>
     g.rows.filter((r) => checked.has(r.id)),
@@ -172,7 +184,21 @@ export function CleanupView({
             <section key={group.id} className="sr-group" aria-label={group.label}>
               <h2 className="sr-group-title">
                 {group.label}
-                <span className="sr-group-count">{group.rows.length}</span>
+                <span className="sr-group-count tnum">{group.rows.length}</span>
+                <button
+                  type="button"
+                  className="sr-btn sr-btn-quiet sr-btn-small sr-group-select"
+                  onClick={() => toggleGroup(group.rows.map((r) => r.id))}
+                  aria-label={`${
+                    group.rows.every((r) => checked.has(r.id))
+                      ? "Clear selection in"
+                      : "Select all in"
+                  } ${group.label}`}
+                >
+                  {group.rows.every((r) => checked.has(r.id))
+                    ? "Clear"
+                    : "Select all"}
+                </button>
               </h2>
               {group.rows.map((row) => (
                 <div key={row.id} className="sr-row sr-clean-row">

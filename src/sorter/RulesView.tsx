@@ -81,8 +81,10 @@ export function RulesView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sample, setSample] = useState<SorterPlanRow[]>([]);
+  const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
+    setLoading(true);
     try {
       setRules(await sorterRulesGet());
     } catch (e) {
@@ -96,6 +98,7 @@ export function RulesView({
         setSample([]);
       }
     }
+    setLoading(false);
   }, [folder]);
 
   useEffect(() => {
@@ -119,6 +122,8 @@ export function RulesView({
   };
 
   const submitDraft = () => {
+    // A rule needs a word or a type: with neither it would match everything.
+    if (!draft.keyword.trim() && !draft.docType) return;
     const rule: UserRule = {
       ...draft,
       id: editingId ?? `r-${Date.now()}`,
@@ -165,7 +170,11 @@ export function RulesView({
           </p>
         )}
 
-        {rules.length === 0 ? (
+        {loading ? (
+          <p className="sr-empty" role="status">
+            Loading your rules…
+          </p>
+        ) : rules.length === 0 ? (
           <p className="sr-empty-hint sr-rules-empty">
             No rules yet. Add one below, for example: files mentioning
             “cafe” go to Food Receipts, by month.
@@ -293,7 +302,7 @@ export function RulesView({
               </select>,
             )}
           </div>
-          <p className="sr-rule-preview" role="status">
+          <p className="sr-rule-preview" role="status" id="sr-rule-preview">
             {draft.folder || draft.keyword || draft.docType
               ? `Preview: ${describe(draft)}.` +
                 (folder
@@ -303,10 +312,15 @@ export function RulesView({
                         .join(", ")}.`
                     : " Catches nothing in the current scan yet."
                   : "")
-              : "Fill in a word or a type, and a folder."}
+              : "Add a word or choose a type, and a folder. A rule needs at least one of those."}
           </p>
           <div className="sr-form-actions">
-            <button type="submit" className="sr-btn sr-btn-primary">
+            <button
+              type="submit"
+              className="sr-btn sr-btn-primary"
+              disabled={!draft.keyword.trim() && !draft.docType}
+              aria-describedby="sr-rule-preview"
+            >
               <PlusIcon size={13} aria-hidden="true" />
               <span>{editingId ? "Save changes" : "Add rule"}</span>
             </button>

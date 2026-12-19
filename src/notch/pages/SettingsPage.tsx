@@ -292,7 +292,7 @@ export function SettingsPage() {
         </section>
 
         <section
-          className="settings-group settings-daysheet"
+          className="settings-group settings-sorter"
           aria-labelledby="settings-sorter"
         >
           <p className="settings-heading" id="settings-sorter">
@@ -300,18 +300,28 @@ export function SettingsPage() {
           </p>
           <div className="settings-row">
             <span className="settings-label">Auto-sort new files</span>
-            <Switch
-              label="Auto-sort new files in watched folders"
-              checked={sorter?.autoSort ?? false}
-              onChange={() =>
-                sorter &&
-                saveSorter({ ...sorter, autoSort: !sorter.autoSort })
-              }
-            />
+            <span className="sorter-switch-wrap">
+              <span className="t-label sorter-switch-state" aria-hidden="true">
+                {sorter?.autoSort ? "On" : "Off"}
+              </span>
+              <Switch
+                label="Auto-sort new files in watched folders"
+                checked={sorter?.autoSort ?? false}
+                onChange={() =>
+                  sorter &&
+                  saveSorter({ ...sorter, autoSort: !sorter.autoSort })
+                }
+              />
+            </span>
           </div>
+          <p className="t-label sorter-watch-hint" role="status">
+            {sorter?.autoSort && (sorter.watchedFolders.length ?? 0) === 0
+              ? "Auto-sort is on, but no folders are watched yet. Add one below — only new files in watched folders sort themselves, and nothing is ever deleted."
+              : "Only new files that arrive in watched folders sort themselves. Files we're not sure about wait for your review. Nothing is ever deleted."}
+          </p>
           <div className="sorter-watch-list">
             {(sorter?.watchedFolders ?? []).map((folder) => (
-              <span key={folder} className="sorter-watch-chip" title={folder}>
+              <span key={folder} className="sorter-watch-row" title={folder}>
                 <span className="sorter-watch-name">
                   {folder.split(/[/\\]/).filter(Boolean).pop() ?? folder}
                 </span>
@@ -321,7 +331,7 @@ export function SettingsPage() {
                   aria-label={`Stop watching ${folder}`}
                   onClick={() => removeWatchedFolder(folder)}
                 >
-                  <CloseIcon width={10} height={10} aria-hidden="true" />
+                  <CloseIcon width={11} height={11} aria-hidden="true" />
                 </button>
               </span>
             ))}
@@ -335,10 +345,6 @@ export function SettingsPage() {
               <span>Watch folder</span>
             </button>
           </div>
-          <p className="t-label sorter-watch-hint">
-            Only confident matches move. Everything else waits in Needs
-            review on the Sorter page.
-          </p>
         </section>
 
         <div className="settings-chips">

@@ -380,7 +380,7 @@ export function NotchProvider({ children }: { children: ReactNode }) {
     if (isTauri) return;
     if (!snapshot?.focus.running) return;
     const focus = snapshot.focus;
-    if (focus.endAtMs <= Date.now()) {
+    if (focus.endAtMs <= now) {
       setSnapshot(
         patchSnapshot((current) => ({
           ...current,
@@ -467,12 +467,13 @@ export function NotchProvider({ children }: { children: ReactNode }) {
       patchSnapshot((current) => {
         const muted = !current.volume.muted;
         muting = muted;
+        // Remember the current volume level before mute so unmute can restore it.
+        // Use a ref so the value is captured at the time of muting, not at call time.
+        preMuteVolumeRef.current = current.volume.volume;
         return {
           ...current,
           volume: {
-            volume: muted
-              ? 0
-              : (preMuteVolumeRef.current ?? Math.max(current.volume.volume, 15)),
+            volume: muted ? 0 : current.volume.volume,
             muted,
           },
         };
@@ -480,15 +481,13 @@ export function NotchProvider({ children }: { children: ReactNode }) {
     );
     setVolumeEvent((event) => event + 1);
     if (muting) {
-      const before = snapshot?.volume.volume ?? 40;
-      preMuteVolumeRef.current = before > 0 ? before : 40;
       void setMuted(true);
     } else {
       const restore = preMuteVolumeRef.current ?? 40;
       void setVolumeCommand(restore);
       void setMuted(false);
     }
-  }, [snapshot?.volume.volume]);
+  }, []);
 
   /* ── deep work ── */
 

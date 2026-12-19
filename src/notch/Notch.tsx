@@ -120,6 +120,7 @@ export default function Notch() {
   useEffect(() => {
     if (!cardDate || isPreview) return;
     if (cardDate === autoShownRef.current) return;
+    if (cardIsCurrent === false) return;
     if (phase !== "sliver" && phase !== "collapsed") return;
     autoShownRef.current = cardDate;
     void notchExpand("daysheet-auto");

@@ -63,7 +63,15 @@ export function SorterReview() {
       }
       const result = await sorterScan(target);
       setRows(result.rows);
-      setChecked(new Set(result.rows.map((r) => r.id)));
+      // Only ordinary rows start checked: files that need a second look and
+      // exact duplicates are opt-in, so Sort never sweeps them up by default.
+      setChecked(
+        new Set(
+          result.rows
+            .filter((r) => !r.needsReview && !r.isDuplicate)
+            .map((r) => r.id),
+        ),
+      );
       setPhase({ kind: "ready" });
     } catch (error) {
       setPhase({ kind: "error", text: String(error) });
@@ -105,6 +113,9 @@ export function SorterReview() {
       return next;
     });
   };
+
+  const selectAll = () => setChecked(new Set(rows.map((r) => r.id)));
+  const selectNone = () => setChecked(new Set());
 
   const sort = async () => {
     if (selected.length === 0 || phase.kind === "applying") return;
@@ -181,7 +192,26 @@ export function SorterReview() {
   };
 
   const needsReviewCount = rows.filter((r) => r.needsReview).length;
+  const duplicateCount = rows.filter((r) => r.isDuplicate).length;
   const busy = phase.kind === "loading" || phase.kind === "applying";
+
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const TABS: [ReviewTab, string][] = [
+    ["sort", "Sort"],
+    ["cleanup", "Clean Up"],
+    ["rules", "Rules"],
+  ];
+  const onTabKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    const index = TABS.findIndex(([id]) => id === tab);
+    const next =
+      event.key === "ArrowRight"
+        ? (index + 1) % TABS.length
+        : (index - 1 + TABS.length) % TABS.length;
+    event.preventDefault();
+    setTab(TABS[next][0]);
+    tabRefs.current[next]?.focus();
+  };
 
   return (
     <div className="sr-root">
@@ -191,13 +221,9 @@ export function SorterReview() {
         </span>
         <div className="sr-head-text">
           <h1 className="sr-title">Review the sort</h1>
-          <p className="sr-sub">
+          <p className="sr-sub" title={folder ?? undefined}>
             {folder
-              ? `${folder} · ${rows.length} file${rows.length === 1 ? "" : "s"} planned${
-                  needsReviewCount > 0
-                    ? ` · ${needsReviewCount} needs review`
-                    : ""
-                }`
+              ? folder
               : "Nothing has moved yet. Check each rename, then Sort."}
           </p>
         </div>
@@ -211,45 +237,58 @@ export function SorterReview() {
         </button>
       </header>
 
-      <nav className="sr-tabs" aria-label="Review sections">
-        {(
-          [
-            ["sort", "Sort"],
-            ["cleanup", "Clean Up"],
-            ["rules", "Rules"],
-          ] as [ReviewTab, string][]
-        ).map(([id, label]) => (
+      <nav
+        className="sr-tabs"
+        role="tablist"
+        aria-label="Review sections"
+        onKeyDown={onTabKeyDown}
+      >
+        {TABS.map(([id, label], i) => (
           <button
             key={id}
+            ref={(el) => {
+              tabRefs.current[i] = el;
+            }}
             type="button"
+            role="tab"
+            id={`sr-tab-${id}`}
+            aria-selected={tab === id}
+            aria-controls={`sr-panel-${id}`}
+            tabIndex={tab === id ? 0 : -1}
             className="sr-tab"
             data-active={tab === id ? "true" : undefined}
-            aria-pressed={tab === id}
             onClick={() => setTab(id)}
           >
             {label}
+            {id === "sort" && rows.length > 0 && (
+              <span className="sr-tab-count tnum">{rows.length}</span>
+            )}
           </button>
         ))}
       </nav>
 
-      {tab === "cleanup" ? (
-        <CleanupView folder={folder} onNotice={setNotice} />
-      ) : tab === "rules" ? (
-        <RulesView folder={folder} onNotice={setNotice} />
-      ) : (
-        <>
       {notice && (
         <p className="sr-notice" role="status">
           {notice}
         </p>
       )}
-      {phase.kind === "error" && (
+      {phase.kind === "error" && tab === "sort" && (
         <p className="sr-notice sr-notice-error" role="alert">
           {phase.text}
         </p>
       )}
 
-      <main className="sr-main">
+      {tab === "cleanup" ? (
+        <div role="tabpanel" id="sr-panel-cleanup" aria-labelledby="sr-tab-cleanup">
+          <CleanupView folder={folder} onNotice={setNotice} />
+        </div>
+      ) : tab === "rules" ? (
+        <div role="tabpanel" id="sr-panel-rules" aria-labelledby="sr-tab-rules">
+          <RulesView folder={folder} onNotice={setNotice} />
+        </div>
+      ) : (
+        <>
+      <main className="sr-main" role="tabpanel" id="sr-panel-sort" aria-labelledby="sr-tab-sort">
         {phase.kind === "loading" ? (
           <p className="sr-empty" role="status">
             Scanning the folder…
@@ -272,6 +311,23 @@ export function SorterReview() {
             </p>
           </div>
         ) : (
+          <>
+          <div className="sr-summary">
+            <p className="sr-summary-text tnum" role="status">
+              {rows.length} file{rows.length === 1 ? "" : "s"} found
+              {needsReviewCount > 0 ? ` · ${needsReviewCount} need${needsReviewCount === 1 ? "s" : ""} review` : ""}
+              {duplicateCount > 0 ? ` · ${duplicateCount} duplicate${duplicateCount === 1 ? "" : "s"}` : ""}
+              {` · ${selected.length} selected`}
+            </p>
+            <span className="sr-summary-actions">
+              <button type="button" className="sr-btn sr-btn-quiet sr-btn-small" onClick={selectAll} disabled={busy}>
+                Select all
+              </button>
+              <button type="button" className="sr-btn sr-btn-quiet sr-btn-small" onClick={selectNone} disabled={busy || selected.length === 0}>
+                Select none
+              </button>
+            </span>
+          </div>
           <div
             className="sr-list"
             role="group"
@@ -300,7 +356,7 @@ export function SorterReview() {
                   className="sr-check"
                   checked={checked.has(row.id)}
                   onChange={() => toggle(row.id)}
-                  aria-label={`Sort ${row.oldName} to ${row.folder}`}
+                  aria-label={`Sort ${row.oldName} to ${row.newName} in ${row.folder}`}
                 />
                 <span className="sr-old" title={row.oldPath}>
                   {row.oldName}
@@ -323,6 +379,7 @@ export function SorterReview() {
               </div>
             ))}
           </div>
+          </>
         )}
       </main>
 

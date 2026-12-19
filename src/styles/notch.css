@@ -3364,7 +3364,8 @@
   min-width: 0;
 }
 
-.settings-daysheet {
+.settings-daysheet,
+.settings-sorter {
   grid-column: 1 / -1;
 }
 
@@ -4069,66 +4070,130 @@
 
 /* -------------------------------------------------------------- sorter */
 
-/* Sorter page: fits the 126px island strip in four rows (title, folder,
-   status, actions). Reason: the notch is a glance surface, so the page
-   carries only the decision to scan; the row-by-row review lives in its
-   own window where names have room to be read. */
+/* Sorter page: the folder leads in the Display step with Change beside it,
+   then a quiet three-fact strip (auto-sort, last sort, needs review), one
+   state line and the action row. Reason: like Water and To-do, the live
+   subject is the page — the old title row only repeated the active tab and
+   left a 32px hole above the buttons. Every state fits the 388×126 strip. */
 .sorter-page {
   display: flex;
   flex-direction: column;
-  gap: 6px;
   padding: 2px 0 0;
   min-height: 0;
   color: var(--i-text);
 }
 
 .sorter-head {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 20px;
+  height: 24px;
 }
 
-.sorter-head-icon {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-  background: rgb(48 209 88 / 0.16);
-  color: var(--i-accent);
-}
-
-.sorter-title {
-  color: var(--i-text);
-}
-
-.sorter-head-meta {
-  margin-left: auto;
-  color: var(--i-dim);
-}
-
-.sorter-folder-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 24px;
-}
-
-.sorter-folder-name {
+.sorter-folder {
   flex: 1;
   min-width: 0;
-  font-size: var(--type-body-size);
-  font-weight: var(--type-body-weight);
+  margin: 0;
   color: var(--i-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.sorter-status {
+.sorter-facts {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 8px;
+  padding: 4px 0;
+  border-radius: var(--radius-md);
+  background: rgb(255 255 255 / 0.04);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+}
+
+.sorter-fact {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 12px;
+}
+
+.sorter-fact + .sorter-fact::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 0;
+  width: 1px;
+  background: rgb(255 255 255 / 0.07);
+}
+
+.sorter-fact-label {
   color: var(--i-dim);
-  min-height: 12px;
+}
+
+.sorter-fact-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--i-text);
+  white-space: nowrap;
+}
+
+.sorter-fact-value i {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--i-track);
+}
+
+.sorter-fact-value[data-on="true"] i {
+  background: var(--i-accent);
+}
+
+.sorter-fact-off {
+  color: var(--text-secondary);
+}
+
+/* Review count is the one fact that opens something; underlined amber text
+   reads as a link at a glance, and the 24px hit box survives the 16px row. */
+.sorter-fact-review {
+  align-self: flex-start;
+  height: 24px;
+  margin: -4px -4px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-now);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease-out,
+    color 140ms ease-out;
+}
+
+.sorter-fact-review:hover:not(:disabled) {
+  background: rgb(255 159 10 / 0.14);
+}
+
+.sorter-fact-review:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.sorter-status {
+  flex: none;
+  margin: 4px 0 0;
+  color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4139,15 +4204,23 @@
 }
 
 .sorter-actions {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
   margin-top: auto;
 }
 
+.sorter-actions-empty {
+  justify-content: center;
+  margin-top: 8px;
+}
+
 .sorter-btn {
+  flex: none;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   height: 24px;
   padding: 0 10px;
@@ -4155,13 +4228,15 @@
   border-radius: var(--radius-pill);
   background: rgb(255 255 255 / 0.08);
   color: var(--i-text);
-  font-size: var(--type-label-size);
-  font-weight: var(--type-label-weight);
-  letter-spacing: var(--type-label-tracking);
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color 140ms ease-out,
     transform 100ms ease-out;
+}
+
+.sorter-change {
+  padding: 0 8px;
 }
 
 .sorter-btn:hover:not(:disabled) {
@@ -4186,6 +4261,10 @@
   background: color-mix(in srgb, var(--i-accent), #fff 12%);
 }
 
+.sorter-btn-primary:disabled {
+  opacity: 0.72;
+}
+
 .sorter-btn-quiet {
   background: transparent;
   color: var(--i-dim);
@@ -4196,8 +4275,39 @@
   color: var(--i-text);
 }
 
+/* White focus ring stays visible on the green primary pill. */
+.notch-root .sorter-page button:focus-visible {
+  outline-color: var(--i-text);
+}
+
+/* Empty: the same glyph, title and hint shape as To-do and Shelf, with the
+   one action centred beneath it. */
+.sorter-empty {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+}
+
+.sorter-empty-icon {
+  color: var(--i-dim);
+}
+
+.sorter-empty-title {
+  color: var(--i-text);
+}
+
+.sorter-empty-hint {
+  color: var(--i-dim);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .sorter-btn {
+  .sorter-btn,
+  .sorter-fact-review {
     transition: none;
   }
 }
@@ -4223,30 +4333,43 @@
   background: rgb(var(--paper) / 0.18);
 }
 
-/* Sorter settings: watched-folder chips reuse the usage-chip language
-   (filled when present). Reason: Settings already taught this pattern;
-   a second list style would make the page feel patched together. */
-.sorter-watch-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.sorter-watch-chip {
+/* Sorter settings: watched folders as plain rows (name left, remove key
+   right), the same row language as the other Settings groups. Reason:
+   chips wrapped unpredictably and hid the full path; a row reads as a
+   list entry at a glance and truncates cleanly. */
+.sorter-switch-wrap {
   display: inline-flex;
   align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.sorter-switch-state {
+  color: var(--i-dim);
+}
+
+.sorter-watch-list {
+  display: flex;
+  flex-direction: column;
   gap: 2px;
-  height: 22px;
-  padding: 0 4px 0 8px;
-  border-radius: var(--radius-pill);
+}
+
+.sorter-watch-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 2px 0 8px;
+  border-radius: 6px;
   background: var(--i-surface);
   color: var(--i-text);
-  font-size: var(--type-label-size);
-  font-weight: var(--type-label-weight);
+  font-size: var(--type-body-size);
+  font-weight: var(--type-body-weight);
 }
 
 .sorter-watch-name {
-  max-width: 130px;
+  flex: 1;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4255,11 +4378,12 @@
 .sorter-watch-remove {
   display: grid;
   place-items: center;
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 24px;
+  flex: none;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: 6px;
   background: transparent;
   color: var(--i-dim);
   cursor: pointer;
@@ -4273,40 +4397,25 @@
 .sorter-watch-add {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
-  height: 22px;
+  height: 24px;
   padding: 0 8px;
-  border: 1px dashed rgb(255 255 255 / 0.22);
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--i-dim);
+  border: 0;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.06);
+  color: var(--i-text);
   font-size: var(--type-label-size);
   font-weight: var(--type-label-weight);
   cursor: pointer;
 }
 
 .sorter-watch-add:hover {
-  color: var(--i-text);
-  border-color: rgb(255 255 255 / 0.4);
+  background: rgb(255 255 255 / 0.12);
 }
 
 .sorter-watch-hint {
+  margin: 0;
   color: var(--i-dim);
-}
-
-.sorter-review-badge {
-  margin-left: auto;
-  height: 18px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: rgb(255 159 10 / 0.18);
-  color: #ffd9a0;
-  font-size: 11px;
-  font-weight: var(--type-label-weight);
-  cursor: pointer;
-}
-
-.sorter-review-badge:hover {
-  background: rgb(255 159 10 / 0.28);
+  line-height: var(--type-body-leading);
 }

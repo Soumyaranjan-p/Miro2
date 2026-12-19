@@ -16,8 +16,12 @@ import { SorterIcon, UndoIcon } from "../../ui/icons";
 /**
  * Sorter (Phase 1): pick a folder, scan it (preview only, nothing moves),
  * then open the review window to check each proposed rename before Sort.
- * The page fits the 126px island strip: title, folder, status, actions.
- * Reason: the notch is a glance surface; the decision belongs in a window
+ *
+ * The page leads with the folder, like Water leads with the day's count:
+ * a three-fact strip (auto-sort, last sort, needs review) replaces the old
+ * title row and dead space above the actions. Keeping the facts visible
+ * matters most when review is waiting, so review never swaps auto-sort out.
+ * The notch stays a glance surface; the decision lives in the review window
  * with room to read old name, new name and folder side by side.
  */
 
@@ -26,12 +30,16 @@ type Status =
   | { kind: "scanning" }
   | { kind: "ready" }
   | { kind: "done"; text: string }
-  | { kind: "error"; text: string };
+  | { kind: "error"; text: string; detail?: string };
 
 function baseName(path: string): string {
   const clean = path.replace(/[/\\]+$/, "");
   const parts = clean.split(/[/\\]/);
   return parts[parts.length - 1] || clean;
+}
+
+function fileCount(count: number): string {
+  return `${count} file${count === 1 ? "" : "s"}`;
 }
 
 export function SorterPage() {
@@ -78,7 +86,11 @@ export function SorterPage() {
         }
       }
     } catch (error) {
-      setStatus({ kind: "error", text: `Could not open the picker: ${String(error)}` });
+      setStatus({
+        kind: "error",
+        text: "Couldn't open the folder picker. Try again.",
+        detail: String(error),
+      });
     }
   };
 
@@ -91,7 +103,12 @@ export function SorterPage() {
       setStatus({ kind: "ready" });
       void refresh();
     } catch (error) {
-      setStatus({ kind: "error", text: String(error) });
+      setScan(null);
+      setStatus({
+        kind: "error",
+        text: "Couldn't scan this folder. Try again.",
+        detail: String(error),
+      });
     }
   };
 
@@ -101,13 +118,21 @@ export function SorterPage() {
       const errors = await sorterUndo({});
       await refresh();
       setScan(null);
-      setStatus(
-        errors.length > 0
-          ? { kind: "error", text: errors[0] }
-          : { kind: "done", text: "Undone. Files are back where they were." },
-      );
+      if (errors.length > 0) {
+        setStatus({
+          kind: "error",
+          text: "Couldn't restore every file.",
+          detail: errors.join("\n"),
+        });
+      } else {
+        setStatus({ kind: "done", text: "Undone. Files are back where they were." });
+      }
     } catch (error) {
-      setStatus({ kind: "error", text: String(error) });
+      setStatus({
+        kind: "error",
+        text: "Couldn't undo the last sort.",
+        detail: String(error),
+      });
     }
   };
 
@@ -115,113 +140,201 @@ export function SorterPage() {
   const readyCount = scan ? scan.rows.length : 0;
   const reviewCount = scan ? scan.needsReview : (state?.needsReview.length ?? 0);
   const canUndo = Boolean(state?.lastBatchId);
+  const lastSortCount = canUndo ? (state?.lastBatchCount ?? 0) : 0;
 
   const statusText = (): string => {
     switch (status.kind) {
       case "scanning":
         return "Looking through the folder…";
       case "ready":
-        return scan && scan.rows.length === 0
-          ? "Nothing to sort in this folder."
-          : `${readyCount} file${readyCount === 1 ? "" : "s"} ready to review${
-              reviewCount > 0 ? `, ${reviewCount} need${reviewCount === 1 ? "s" : ""} review` : ""
-            }.`;
+        if (scan && scan.rows.length === 0) {
+          return state && state.totalMoved > 0
+            ? "Nothing new to sort in this folder."
+            : "Nothing to sort in this folder.";
+        }
+        return `${fileCount(readyCount)} found. Nothing moves until you sort.`;
       case "done":
       case "error":
         return status.text;
       default:
-        if (!folder) return "Choose a folder to sort its files by content.";
-        if (canUndo && state)
-          return `Last sort moved ${state.lastBatchCount} file${state.lastBatchCount === 1 ? "" : "s"}.`;
-        return "Scan previews every rename. Nothing moves until you Sort.";
+        if (!folder) return "Pick a folder to scan. Nothing moves until you sort.";
+        if (reviewCount > 0) {
+          return `${fileCount(reviewCount)} ${reviewCount === 1 ? "needs" : "need"} your review.`;
+        }
+        if (canUndo) return "Scan to check for new files.";
+        return "Scan previews every rename. Nothing moves yet.";
     }
   };
 
-  return (
-    <div className="page sorter-page">
-      <div className="sorter-head">
-        <span className="sorter-head-icon" aria-hidden="true">
-          <SorterIcon size={13} />
-        </span>
-        <p className="t-title sorter-title">Sorter</p>
-        {reviewCount > 0 ? (
-          <button
-            type="button"
-            className="sorter-review-badge"
-            onClick={() => void sorterOpenReview()}
-            aria-label={`${reviewCount} files need review. Open the review window`}
-          >
-            {reviewCount} to review
-          </button>
-        ) : (
-          state &&
-          state.totalMoved > 0 && (
-            <span className="t-label sorter-head-meta tnum">
-              {state.totalMoved} sorted
-            </span>
-          )
-        )}
-      </div>
+  const statusTitle =
+    status.kind === "error" ? (status.detail ?? status.text) : statusText();
 
-      <div className="sorter-folder-row">
-        <span className="sorter-folder-name" title={folder ?? undefined}>
-          {folder ? baseName(folder) : "No folder chosen"}
-        </span>
-        <button
-          type="button"
-          className="sorter-btn sorter-btn-quiet"
-          onClick={() => void chooseFolder()}
-          aria-label={folder ? `Change folder, currently ${folder}` : "Choose a folder to sort"}
-        >
-          Choose
-        </button>
-      </div>
-
-      <p
-        className={`t-label sorter-status${status.kind === "error" ? " sorter-status-error" : ""}`}
-        role={status.kind === "error" ? "alert" : "status"}
+  const facts = folder ? (
+    <>
+      <span className="t-label sorter-fact-label">Auto-sort</span>
+      <span
+        className={`t-body sorter-fact-value${state?.autoSort ? "" : " sorter-fact-off"}`}
+        data-on={state?.autoSort ? "true" : undefined}
       >
-        {statusText()}
-      </p>
+        <i aria-hidden="true" />
+        {state ? (state.autoSort ? "On" : "Off") : "—"}
+      </span>
+    </>
+  ) : null;
 
-      <div className="sorter-actions">
-        <button
-          type="button"
-          className="sorter-btn sorter-btn-primary"
-          disabled={!folder || busy}
-          onClick={() => void runScan()}
-        >
-          {busy ? "Scanning…" : "Scan"}
-        </button>
-        <button
-          type="button"
-          className="sorter-btn"
-          disabled={!folder || busy}
-          onClick={() => void sorterOpenReview()}
-          aria-label="Open the review window"
-        >
-          Review
-        </button>
-        <button
-          type="button"
-          className="sorter-btn sorter-btn-quiet"
-          disabled={!folder || busy}
-          onClick={() => void sorterOpenReview("cleanup")}
-          aria-label="Open Clean Up in the review window"
-        >
-          Clean up
-        </button>
-        <button
-          type="button"
-          className="sorter-btn sorter-btn-quiet"
-          disabled={!canUndo || busy}
-          onClick={() => void undoLast()}
-          aria-label="Undo the last sort batch"
-        >
-          <UndoIcon size={12} aria-hidden="true" />
-          <span>Undo last</span>
-        </button>
-      </div>
+  return (
+    <div
+      className="page sorter-page"
+      data-empty={!folder || undefined}
+      aria-busy={busy || undefined}
+    >
+      {!folder ? (
+        <>
+          <div className="sorter-empty">
+            <SorterIcon size={20} className="sorter-empty-icon" aria-hidden="true" />
+            <p className="t-title sorter-empty-title">Nothing sorted yet</p>
+            <p className="t-label sorter-empty-hint">
+              Pick a folder to scan. Nothing moves until you sort.
+            </p>
+          </div>
+          {status.kind === "error" && (
+            <p
+              className="t-body sorter-status sorter-status-error"
+              role="alert"
+              title={statusTitle}
+            >
+              {status.text}
+            </p>
+          )}
+          <div className="sorter-actions sorter-actions-empty">
+            <button
+              type="button"
+              className="t-label sorter-btn sorter-btn-primary"
+              onClick={() => void chooseFolder()}
+            >
+              Choose folder
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="sorter-head">
+            <p className="t-display sorter-folder" title={folder}>
+              {baseName(folder) || folder}
+            </p>
+            <button
+              type="button"
+              className="t-label sorter-btn sorter-btn-quiet sorter-change"
+              onClick={() => void chooseFolder()}
+              aria-label={`Change folder, currently ${folder}`}
+            >
+              Change
+            </button>
+          </div>
+
+          <div className="sorter-facts">
+            <div className="sorter-fact">{facts}</div>
+            <div className="sorter-fact">
+              <span className="t-label sorter-fact-label">Last sort</span>
+              <span
+                className={`t-body sorter-fact-value${canUndo ? "" : " sorter-fact-off"}`}
+              >
+                <span className="tnum">
+                  {canUndo ? fileCount(lastSortCount) : "None yet"}
+                </span>
+              </span>
+            </div>
+            <div className="sorter-fact">
+              <span className="t-label sorter-fact-label">Needs review</span>
+              {reviewCount > 0 ? (
+                <button
+                  type="button"
+                  className="t-body sorter-fact-value sorter-fact-review"
+                  disabled={busy}
+                  onClick={() => void sorterOpenReview()}
+                  aria-label={`${reviewCount} ${reviewCount === 1 ? "file needs" : "files need"} review. Open the review window`}
+                  title="Open the review window"
+                >
+                  <span className="tnum">{fileCount(reviewCount)}</span>
+                </button>
+              ) : (
+                <span className="t-body sorter-fact-value sorter-fact-off">
+                  <span className="tnum">0</span>
+                </span>
+              )}
+            </div>
+          </div>
+
+          <p
+            className={`t-body sorter-status${status.kind === "error" ? " sorter-status-error" : ""}`}
+            role={status.kind === "error" ? "alert" : "status"}
+            title={statusTitle}
+          >
+            {statusText()}
+          </p>
+
+          <div className="sorter-actions">
+            {busy ? (
+              <button
+                type="button"
+                className="t-label sorter-btn sorter-btn-primary"
+                disabled
+              >
+                Scanning…
+              </button>
+            ) : scan && scan.rows.length > 0 ? (
+              <>
+                <button
+                  type="button"
+                  className="t-label sorter-btn sorter-btn-primary"
+                  onClick={() => void sorterOpenReview()}
+                  aria-label={`Review ${readyCount} planned ${readyCount === 1 ? "rename" : "renames"} in the review window`}
+                >
+                  Review {readyCount} file{readyCount === 1 ? "" : "s"}
+                </button>
+                <button
+                  type="button"
+                  className="t-label sorter-btn sorter-btn-quiet"
+                  onClick={() => void runScan()}
+                >
+                  Rescan
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="t-label sorter-btn sorter-btn-primary"
+                onClick={() => void runScan()}
+              >
+                {scan ? "Scan again" : "Scan"}
+              </button>
+            )}
+            <button
+              type="button"
+              className="t-label sorter-btn sorter-btn-quiet"
+              disabled={busy}
+              onClick={() => void sorterOpenReview("cleanup")}
+              aria-label="Open Clean Up in the review window"
+            >
+              Clean up
+            </button>
+            <button
+              type="button"
+              className="t-label sorter-btn sorter-btn-quiet"
+              disabled={!canUndo || busy}
+              onClick={() => void undoLast()}
+              aria-label={
+                canUndo
+                  ? `Undo the last sort, ${fileCount(lastSortCount)}`
+                  : "Undo the last sort"
+              }
+            >
+              <UndoIcon size={12} aria-hidden="true" />
+              <span>Undo last</span>
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

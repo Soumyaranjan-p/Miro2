@@ -34,8 +34,8 @@ body:has(.sr-root) {
   height: 30px;
   flex: none;
   border-radius: 8px;
-  background: rgb(48 209 88 / 0.16);
-  color: #30d158;
+  background: rgb(255 255 255 / 0.08);
+  color: #f4f2ec;
 }
 
 .sr-head-text {
@@ -45,15 +45,17 @@ body:has(.sr-root) {
 
 .sr-title {
   margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.2;
+  font-size: var(--type-title-size);
+  font-weight: var(--type-title-weight);
+  line-height: var(--type-title-leading);
+  letter-spacing: var(--type-title-tracking);
 }
 
 .sr-sub {
   margin: 4px 0 0;
-  font-size: 12px;
-  font-weight: 450;
+  font-size: var(--type-body-size);
+  font-weight: var(--type-body-weight);
+  line-height: var(--type-body-leading);
   color: rgb(244 242 236 / 0.7);
   white-space: nowrap;
   overflow: hidden;
@@ -96,22 +98,65 @@ body:has(.sr-root) {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 12px 20px;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.18) transparent;
+}
+
+.sr-main::-webkit-scrollbar {
+  width: 4px;
+}
+
+.sr-main::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.16);
+}
+
+/* Summary line above the rows: what was found, what needs attention, and
+   how many are included — fixed height so states never shift the list. */
+.sr-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+  margin-bottom: 8px;
+}
+
+.sr-summary-text {
+  margin: 0;
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  line-height: var(--type-label-leading);
+  color: rgb(244 242 236 / 0.7);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sr-summary-actions {
+  display: inline-flex;
+  gap: 4px;
+  flex: none;
 }
 
 .sr-cols,
 .sr-row {
+  /* minmax(0, …) everywhere: at the 480px minimum width the columns shrink
+     and the names ellipsise instead of pushing the row wider. */
   display: grid;
-  grid-template-columns: 28px minmax(140px, 1fr) 20px minmax(160px, 1.2fr) minmax(110px, 0.8fr);
+  grid-template-columns: 28px minmax(0, 1fr) 20px minmax(0, 1.2fr) minmax(0, 0.8fr);
   align-items: center;
   gap: 8px;
 }
 
 .sr-cols {
   padding: 0 8px 8px;
-  font-size: 10px;
-  font-weight: 560;
-  letter-spacing: 0.01em;
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
   color: rgb(244 242 236 / 0.55);
   text-transform: uppercase;
 }
@@ -119,7 +164,9 @@ body:has(.sr-root) {
 .sr-row {
   padding: 6px 8px;
   border-radius: 8px;
-  font-size: 12px;
+  font-size: var(--type-body-size);
+  font-weight: var(--type-body-weight);
+  line-height: var(--type-body-leading);
   min-height: 32px;
 }
 
@@ -143,7 +190,8 @@ body:has(.sr-root) {
 }
 
 .sr-old {
-  color: rgb(244 242 236 / 0.62);
+  min-width: 0;
+  color: rgb(244 242 236 / 0.78);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -156,6 +204,7 @@ body:has(.sr-root) {
 }
 
 .sr-new {
+  min-width: 0;
   font-weight: 560;
   white-space: nowrap;
   overflow: hidden;
@@ -167,24 +216,32 @@ body:has(.sr-root) {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+  min-width: 0;
   color: rgb(244 242 236 / 0.78);
 }
 
+/* Badges carry their meaning in words plus a shape (border + tint), never
+   colour alone — the text is the label, the tint only groups it. */
 .sr-badge {
-  font-size: 11px;
-  font-weight: 560;
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  line-height: var(--type-label-leading);
   padding: 2px 6px;
   border-radius: 999px;
+  border: 1px solid transparent;
   white-space: nowrap;
 }
 
 .sr-badge-review {
   background: rgb(255 159 10 / 0.18);
+  border-color: rgb(255 159 10 / 0.35);
   color: #ffd9a0;
 }
 
 .sr-badge-dup {
   background: rgb(120 160 255 / 0.18);
+  border-color: rgb(120 160 255 / 0.35);
   color: #bcd4ff;
 }
 
@@ -200,15 +257,18 @@ body:has(.sr-root) {
 
 .sr-empty-title {
   margin: 0;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: var(--type-title-size);
+  font-weight: var(--type-title-weight);
+  line-height: var(--type-title-leading);
+  letter-spacing: var(--type-title-tracking);
 }
 
 .sr-empty-hint {
   margin: 0;
   max-width: 340px;
-  font-size: 12px;
-  color: rgb(244 242 236 / 0.62);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-leading);
+  color: rgb(244 242 236 / 0.7);
 }
 
 .sr-foot {
@@ -229,9 +289,17 @@ body:has(.sr-root) {
   border-radius: 999px;
   background: rgb(255 255 255 / 0.08);
   color: #f4f2ec;
-  font-size: 12px;
+  font-size: var(--type-body-size);
   font-weight: 560;
   cursor: pointer;
+}
+
+.sr-btn-small {
+  height: 24px;
+  padding: 0 8px;
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
 }
 
 .sr-btn:hover:not(:disabled) {
@@ -259,8 +327,10 @@ body:has(.sr-root) {
 
 .sr-foot-hint {
   margin-left: auto;
-  font-size: 10px;
-  color: rgb(244 242 236 / 0.5);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  color: rgb(244 242 236 / 0.65);
 }
 
 .sr-root button:focus-visible,
@@ -285,15 +355,40 @@ body:has(.sr-root) {
 }
 
 .sr-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   height: 24px;
   padding: 0 12px;
   border: 0;
   border-radius: 999px;
   background: rgb(255 255 255 / 0.06);
   color: rgb(244 242 236 / 0.7);
-  font-size: 12px;
+  font-size: var(--type-body-size);
   font-weight: 560;
   cursor: pointer;
+}
+
+.sr-tab-count {
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  line-height: var(--type-label-leading);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.1);
+}
+
+.sr-tab[data-active="true"] .sr-tab-count {
+  background: rgb(10 10 11 / 0.12);
+}
+
+/* Tab panels (Clean Up / Rules wrappers) take the column height the Sort
+   tab's <main> gets, so their sticky footers stay at the bottom. */
+.sr-root > [role="tabpanel"] {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
 
 .sr-tab:hover {
@@ -332,8 +427,10 @@ body:has(.sr-root) {
 }
 
 .sr-group-count {
-  font-size: 11px;
-  font-weight: 560;
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  line-height: var(--type-label-leading);
   padding: 1px 7px;
   border-radius: 999px;
   background: rgb(255 255 255 / 0.09);
@@ -341,7 +438,11 @@ body:has(.sr-root) {
 }
 
 .sr-clean-row {
-  grid-template-columns: 28px minmax(160px, 1.4fr) 90px 110px minmax(140px, 1fr);
+  grid-template-columns: 28px minmax(0, 1.4fr) 90px 110px minmax(0, 1fr);
+}
+
+.sr-group-select {
+  margin-left: auto;
 }
 
 .sr-clean-name {
@@ -356,8 +457,10 @@ body:has(.sr-root) {
 }
 
 .sr-clean-reason {
-  color: rgb(244 242 236 / 0.55);
-  font-size: 11px;
+  min-width: 0;
+  color: rgb(244 242 236 / 0.65);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-leading);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -394,20 +497,22 @@ body:has(.sr-root) {
 
 .sr-rule-name {
   margin: 0;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--type-body-size);
+  font-weight: var(--type-title-weight);
+  line-height: var(--type-body-leading);
 }
 
 .sr-rule-desc {
   margin: 2px 0 0;
-  font-size: 12px;
+  font-size: var(--type-body-size);
   color: rgb(244 242 236 / 0.78);
 }
 
 .sr-rule-preview {
   margin: 4px 0 0;
-  font-size: 11px;
-  color: rgb(244 242 236 / 0.55);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-leading);
+  color: rgb(244 242 236 / 0.65);
 }
 
 .sr-rule-actions {
@@ -435,9 +540,10 @@ body:has(.sr-root) {
 }
 
 .sr-field-label {
-  font-size: 11px;
-  font-weight: 560;
-  color: rgb(244 242 236 / 0.65);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  color: rgb(244 242 236 / 0.7);
 }
 
 .sr-input {
@@ -447,7 +553,7 @@ body:has(.sr-root) {
   border: 1px solid rgb(255 255 255 / 0.12);
   background: rgb(255 255 255 / 0.05);
   color: #f4f2ec;
-  font-size: 12px;
+  font-size: var(--type-body-size);
 }
 
 .sr-input:focus-visible {
