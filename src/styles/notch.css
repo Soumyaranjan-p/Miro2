@@ -3331,47 +3331,176 @@
 
 /* ----------------------------------------------------------- settings */
 
-/* Two groups, one 24px row height: what the notch machine does, and which
-   agents the Usage page shows. No row is a placeholder — the shortcut is a
-   footnote at the bottom, not a setting that cannot be changed. */
+/* Settings is a control panel, not a form: a narrow index rail on the left
+   (the same white pill as the tab bar) and one pane on the right. The notch
+   page has 126px of height, so only the active section owns the space. */
 .settings-page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
   padding-top: 0;
-  /* Safety net, not the plan: the rows above are sized to fit the 126px page
-     area. If a larger font metric ever pushes them over, the page scrolls
-     instead of clipping an agent off the bottom edge. */
+  overflow: hidden;
+}
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr);
+  column-gap: var(--space-3);
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+}
+
+.settings-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: var(--space-3);
+  border-right: 1px solid var(--hairline);
+  min-height: 0;
+}
+
+.settings-rail-item {
+  flex: none;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--i-dim);
+  font-size: var(--type-body-size);
+  font-weight: var(--type-body-weight);
+  letter-spacing: var(--type-body-tracking);
+  line-height: var(--type-body-leading);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--ease-out-quint),
+    color 140ms var(--ease-out-quint);
+}
+
+@media (hover: hover) {
+  .settings-rail-item:hover {
+    color: var(--i-text);
+  }
+}
+
+.settings-rail-item[aria-selected="true"] {
+  background: var(--i-text);
+  color: var(--i-fill);
+}
+
+.settings-panes {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-pane {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: rgb(255 255 255 / 0.18) transparent;
 }
 
-.settings-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: start;
-  /* Rows are tight because the agent list and the usage chips now span both
-     columns: three stacked rows have to share the 126px page with the two
-     groups above them. */
-  gap: 4px var(--space-4);
+.settings-pane[hidden] {
+  display: none;
 }
 
-.settings-group {
+.settings-rows {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 24px;
+}
+
+.settings-row[data-disabled="true"] .settings-label {
+  color: var(--i-dim);
+}
+
+.settings-label {
   min-width: 0;
+  color: var(--i-text);
+  font-size: var(--type-body-size);
+  font-weight: var(--type-body-weight);
+  letter-spacing: var(--type-body-tracking);
+  line-height: var(--type-body-leading);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.settings-daysheet,
-.settings-sorter {
-  grid-column: 1 / -1;
+.settings-note {
+  margin: 0;
+  color: var(--i-dim);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  line-height: 1.4;
 }
 
-/* Hour steppers: the same raised track as the segmented control, with
-   minus/plus keys either side of the tabular value. */
-.stepper {
+.settings-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.settings-retry,
+.settings-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.08);
+  color: var(--i-text);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-tracking);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out-quint);
+}
+
+.settings-add {
+  margin-left: auto;
+}
+
+@media (hover: hover) {
+  .settings-retry:hover,
+  .settings-add:hover {
+    background: rgb(255 255 255 / 0.14);
+  }
+}
+
+.settings-retry:active,
+.settings-add:active {
+  background: rgb(255 255 255 / 0.2);
+}
+
+/* Steppers and the auto-hide picker: one raised track with the selected
+   choice as a white slot, the same instrument the timer uses. */
+.stepper,
+.segmented {
   display: flex;
   align-items: center;
   gap: 2px;
@@ -3392,12 +3521,15 @@
   background: transparent;
   color: var(--i-dim);
   cursor: pointer;
-  transition: color 160ms var(--ease-out-quint);
+  transition:
+    color 160ms var(--ease-out-quint),
+    background-color 160ms var(--ease-out-quint);
 }
 
 @media (hover: hover) {
   .stepper-key:hover:not(:disabled) {
     color: var(--i-text);
+    background: rgb(255 255 255 / 0.08);
   }
 }
 
@@ -3406,7 +3538,14 @@
   cursor: not-allowed;
 }
 
-.stepper-key:focus-visible {
+.stepper-key:focus-visible,
+.segmented button:focus-visible,
+.switch:focus-visible,
+.settings-rail-item:focus-visible,
+.settings-chip:focus-visible,
+.settings-add:focus-visible,
+.settings-retry:focus-visible,
+.settings-watch-remove:focus-visible {
   outline: 2px solid rgb(var(--paper) / 0.75);
   outline-offset: 1px;
 }
@@ -3420,47 +3559,6 @@
   letter-spacing: var(--type-label-tracking);
 }
 
-.settings-heading {
-  color: var(--i-dim);
-  font-size: var(--type-label-size);
-  font-weight: var(--type-label-weight);
-  letter-spacing: var(--type-label-tracking);
-  line-height: var(--type-label-leading);
-}
-
-.settings-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  height: 22px;
-}
-
-.settings-label {
-  min-width: 0;
-  color: var(--i-text);
-  font-size: var(--type-body-size);
-  font-weight: var(--type-body-weight);
-  letter-spacing: var(--type-body-tracking);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* The three speeds are one track with a white selected slot — the same
-   instrument as the timer's lengths, not an 18px button row floating in a
-   20px well. */
-.segmented {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex: none;
-  height: 24px;
-  padding: 3px;
-  border-radius: 8px;
-  background: var(--i-surface);
-}
-
 .segmented button {
   height: 18px;
   padding: 0 7px;
@@ -3471,6 +3569,7 @@
   font-size: var(--type-label-size);
   font-weight: var(--type-label-weight);
   letter-spacing: var(--type-label-tracking);
+  cursor: pointer;
   transition:
     background-color 160ms var(--ease-out-quint),
     color 160ms var(--ease-out-quint);
@@ -3484,11 +3583,11 @@
 
 .segmented button[aria-pressed="true"] {
   background: var(--i-text);
-  color: #000;
+  color: var(--i-fill);
 }
 
 /* 30×17: a switch you can hit without aiming, with the thumb on transform so
-   a quick double-toggle never jumps. */
+   a quick double-toggle never jumps. The thumb widens while held. */
 .switch {
   position: relative;
   width: 30px;
@@ -3498,6 +3597,7 @@
   border: 0;
   border-radius: var(--radius-pill);
   background: rgb(255 255 255 / 0.16);
+  cursor: pointer;
   transition: background-color 180ms var(--ease-out-quint);
 }
 
@@ -3513,6 +3613,7 @@
   transform: translateX(0);
   transition:
     transform 180ms var(--ease-out-quint),
+    width 120ms var(--ease-out-quint),
     background-color 180ms var(--ease-out-quint);
 }
 
@@ -3525,102 +3626,111 @@
   background: var(--i-fill);
 }
 
-/* Per-agent support list: a dot, the name, and what Miro can do with it, as
-   six 14px rows three to a line across the full width. Pills were 22px tall
-   and wrapped one per line inside a half column, so the last three agents
-   ended up under the notch's bottom edge — the list was complete and looked
-   truncated. Rows fit all six in 34px and never truncate a state. */
-.settings-agents {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 2px 10px;
+.switch:active::after {
+  width: 15px;
+}
+
+.switch[aria-checked="true"]:active::after {
+  transform: translateX(11px);
+}
+
+/* Sorter: watched folders are the only list here, so it scrolls in place
+   (two rows visible) instead of pushing Add folder off the page. */
+.settings-watch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
+  max-height: 46px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.18) transparent;
 }
 
-.settings-agent {
+.settings-watch-item {
   display: flex;
   align-items: center;
-  gap: 5px;
-  min-width: 0;
-  height: 14px;
-  color: var(--i-dim);
+  gap: 4px;
+  flex: none;
+  height: 22px;
+  padding: 0 0 0 8px;
+  border-radius: 6px;
+  background: var(--i-surface);
+  color: var(--i-text);
   font-size: var(--type-label-size);
   font-weight: var(--type-label-weight);
   letter-spacing: var(--type-label-tracking);
-  line-height: 1;
-  white-space: nowrap;
 }
 
-.settings-agent::before {
-  content: "";
-  flex: none;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.4;
-}
-
-.settings-agent[data-state="connected"]::before {
-  background: var(--i-accent);
-  opacity: 1;
-}
-
-.settings-agent[data-state="unsupported"] {
-  opacity: 0.55;
-}
-
-.settings-agent-name {
+.settings-watch-name {
+  flex: 1;
   min-width: 0;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* The state belongs to the name beside it. Pushed to the cell's right edge it
-   sat nearer the next agent's dot than its own name, so the row read as
-   "Claude Code … Connected ● Codex". */
-.settings-agent-state {
+.settings-watch-remove {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
   flex: none;
-  color: var(--i-text);
-  opacity: 0.7;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--i-dim);
+  cursor: pointer;
+  transition:
+    color 140ms var(--ease-out-quint),
+    background-color 140ms var(--ease-out-quint);
 }
 
-/* Agents are chips that carry their own name: filled means "on the Usage
-   page", a hairline means hidden. One press target each. */
-.settings-chips {
-  grid-column: 1 / -1;
+@media (hover: hover) {
+  .settings-watch-remove:hover {
+    color: var(--i-text);
+    background: rgb(255 255 255 / 0.1);
+  }
+}
+
+.settings-watch-actions {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--space-2);
+  min-height: 24px;
 }
 
-/* The chips lost their place under the AI usage heading when the agent list
-   took that spot, so the row carries its own one-word label. */
-.settings-chips-label {
-  margin-right: 2px;
+.settings-empty {
   color: var(--i-dim);
   font-size: var(--type-label-size);
   font-weight: var(--type-label-weight);
   letter-spacing: var(--type-label-tracking);
-  line-height: var(--type-label-leading);
+}
+
+/* Agents are chips that carry their own name: filled means shown on the
+   Usage page, a hairline means hidden. One press target each. */
+.settings-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .settings-chip {
-  height: 20px;
+  height: 22px;
   padding: 0 8px;
   border: 0;
   border-radius: 6px;
   background: transparent;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
   color: var(--i-dim);
   font-size: var(--type-label-size);
   font-weight: var(--type-label-weight);
   letter-spacing: var(--type-label-tracking);
   white-space: nowrap;
+  cursor: pointer;
   transition:
     background-color 160ms var(--ease-out-quint),
     box-shadow 160ms var(--ease-out-quint),
@@ -3629,7 +3739,7 @@
 
 .settings-chip[aria-pressed="true"] {
   background: rgb(255 255 255 / 0.1);
-  box-shadow: none;
+  box-shadow: inset 0 0 0 1px transparent;
   color: var(--i-text);
 }
 
@@ -3637,6 +3747,13 @@
   .settings-chip:hover {
     color: var(--i-text);
   }
+}
+
+.settings-chip:active,
+.settings-add:active,
+.settings-retry:active,
+.settings-rail-item:active {
+  opacity: 0.8;
 }
 
 /* ------------------------------------------------------------- states */
@@ -4333,89 +4450,3 @@
   background: rgb(var(--paper) / 0.18);
 }
 
-/* Sorter settings: watched folders as plain rows (name left, remove key
-   right), the same row language as the other Settings groups. Reason:
-   chips wrapped unpredictably and hid the full path; a row reads as a
-   list entry at a glance and truncates cleanly. */
-.sorter-switch-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-}
-
-.sorter-switch-state {
-  color: var(--i-dim);
-}
-
-.sorter-watch-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.sorter-watch-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 24px;
-  padding: 0 2px 0 8px;
-  border-radius: 6px;
-  background: var(--i-surface);
-  color: var(--i-text);
-  font-size: var(--type-body-size);
-  font-weight: var(--type-body-weight);
-}
-
-.sorter-watch-name {
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.sorter-watch-remove {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  flex: none;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--i-dim);
-  cursor: pointer;
-}
-
-.sorter-watch-remove:hover {
-  color: var(--i-text);
-  background: rgb(255 255 255 / 0.1);
-}
-
-.sorter-watch-add {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 24px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 6px;
-  background: rgb(255 255 255 / 0.06);
-  color: var(--i-text);
-  font-size: var(--type-label-size);
-  font-weight: var(--type-label-weight);
-  cursor: pointer;
-}
-
-.sorter-watch-add:hover {
-  background: rgb(255 255 255 / 0.12);
-}
-
-.sorter-watch-hint {
-  margin: 0;
-  color: var(--i-dim);
-  line-height: var(--type-body-leading);
-}
